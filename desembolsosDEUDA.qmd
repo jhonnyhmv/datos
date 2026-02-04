@@ -1,0 +1,52 @@
+---
+title: "Desembolsos de deuda"
+---
+## Desembolsos de deuda interna 2025
+
+```{python}
+#| echo: false
+#| warning: false
+#| message: false
+
+import pandas as pd
+
+# Leer Excel usando "Concepto" como índice
+df = pd.read_excel("1. Bases de Datos/desembolsos de deuda.xlsx", sheet_name='bs', index_col="Detalle")
+
+# Mostrar todas las filas
+pd.set_option('display.max_rows', None)
+
+# Redondear solo columnas numéricas
+numericas = df.select_dtypes(include='number').columns
+df[numericas] = df[numericas].round(0).astype('Int64')  # mantiene NaN
+
+df
+```
+
+
+Nota: De enero a octubre son datos ejecutados y noviembre y diciembre programados.
+
+## Desembolsos de deuda externa 2025
+
+```{python}
+#| echo: false
+#| warning: false
+#| message: false
+
+import pandas as pd
+
+# Leer Excel usando "Concepto" como índice
+df = pd.read_excel("1. Bases de Datos/desembolsos de deuda.xlsx", sheet_name='usd', index_col="Detalle")
+
+# Mostrar todas las filas
+pd.set_option('display.max_rows', None)
+
+# Redondear solo columnas numéricas
+numericas = df.select_dtypes(include='number').columns
+df[numericas] = df[numericas].round(0).astype('Int64')  # mantiene NaN
+
+df
+```
+
+
+Nota: De enero a octubre son datos ejecutados y noviembre y diciembre programados.

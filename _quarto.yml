@@ -1,0 +1,34 @@
+project:
+  type: website
+
+website:
+  title: "FC TGN"
+  page-navigation: true
+  page-footer:
+    right: "Actualizado el 1 de octubre de 2025 a horas 10:00"
+  sidebar:
+    search: true
+    title: "Flujo de Caja del TGN"
+    contents:
+      - href: index.qmd
+        text: Saldos CUT
+      - href: flujoFCTGN.qmd
+        text: Flujo de Caja del TGN (Gráficas)
+      - href: tablasFCTGN.qmd
+        text: Flujo de Caja del TGN (Tablas)
+      - href: desembolsosDEUDA.qmd
+        text: Desembolsos de deuda
+
+format:
+  html:
+    theme:
+      - cosmo
+      - brand
+    css: styles.css
+    page-layout: full
+    toc: false
+
+    
+      
+
+

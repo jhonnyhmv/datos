@@ -1,0 +1,24 @@
+---
+title: "Flujo de Caja del TGN"
+---
+
+```{python}
+#| echo: false
+#| warning: false
+#| message: false
+
+import pandas as pd
+
+# Leer Excel usando "Concepto" como índice
+df = pd.read_excel("1. Bases de Datos/FC TGN MENSUAL 2025.xlsx", index_col="Concepto")
+
+# Mostrar todas las filas
+pd.set_option('display.max_rows', None)
+
+# Redondear solo columnas numéricas
+numericas = df.select_dtypes(include='number').columns
+df[numericas] = df[numericas].round(0).astype('Int64')  # mantiene NaN
+
+df
+```
+

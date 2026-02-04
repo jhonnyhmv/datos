@@ -1,0 +1,2626 @@
+---
+title: "Flujo de Caja del TGN"
+---
+
+::: {.panel-tabset}
+
+## Anual
+
+```{python}
+#| echo: false
+#| warning: false
+#| message: false
+
+import pandas as pd
+import plotly.graph_objects as go
+
+def grafico_tgn_periodo(archivo_excel, hoja, fecha_inicio, fecha_fin):
+
+    df = pd.read_excel(archivo_excel, sheet_name=hoja)
+    df["FECHA"] = pd.to_datetime(df["FECHA"])
+    df["AÑO"] = df["FECHA"].dt.year
+
+    inicio_dia, inicio_mes = map(int, fecha_inicio.split("-"))
+    fin_dia, fin_mes = map(int, fecha_fin.split("-"))
+
+    df_periodo = df[
+        ((df["FECHA"].dt.month > inicio_mes) | ((df["FECHA"].dt.month == inicio_mes) & (df["FECHA"].dt.day >= inicio_dia))) &
+        ((df["FECHA"].dt.month < fin_mes) | ((df["FECHA"].dt.month == fin_mes) & (df["FECHA"].dt.day <= fin_dia)))
+    ]
+
+    df_anual = df_periodo.groupby("AÑO").agg({
+        "INGRESOS TOTALES": "sum",
+        "GASTOS TOTALES": "sum",
+        "SUP (DEF) GLOBAL": "sum",
+        "PAGO_BAJO_LINEA": "sum"
+    }).reset_index()
+
+    df_anual["NECESIDAD_FINANCIAMIENTO"] = df_anual["SUP (DEF) GLOBAL"] + df_anual["PAGO_BAJO_LINEA"]
+
+    # Colores
+    color_ing = "#2E3A8C"
+    color_gas = "#C0392B"
+    color_sup = "#0747a1"
+    color_pbl = "#1a8ae5"
+    color_borde = "#002147"   # azul oscuro del recuadro
+
+    fig = go.Figure()
+
+    # ================================
+    #  BARRA: Déficit
+    # ================================
+    fig.add_trace(go.Bar(
+        x=df_anual["AÑO"],
+        y=df_anual["SUP (DEF) GLOBAL"],
+        name="Déficit",
+        marker=dict(color=color_sup),
+        text=[f"{v:,.0f}".replace(",", ".") for v in df_anual["SUP (DEF) GLOBAL"]],
+        textposition="inside",
+        insidetextanchor="middle",
+        textfont=dict(color="white", size=12),
+        hovertemplate="<b>Año:</b> %{x}<br><b>Déficit:</b> %{y:,.2f}<extra></extra>"
+    ))
+
+    # ================================
+    #  BARRA: Pagos bajo la línea
+    # ================================
+    fig.add_trace(go.Bar(
+        x=df_anual["AÑO"],
+        y=df_anual["PAGO_BAJO_LINEA"],
+        name="Pagos bajo la línea",
+        marker=dict(color=color_pbl),
+        text=[f"{v:,.0f}".replace(",", ".") for v in df_anual["PAGO_BAJO_LINEA"]],
+        textposition="inside",
+        insidetextanchor="middle",
+        textfont=dict(color="white", size=12),
+        hovertemplate="<b>Año:</b> %{x}<br><b>Pagos bajo la línea:</b> %{y:,.2f}<extra></extra>"
+    ))
+
+    # ================================
+    #  LÍNEA: Ingresos
+    # ================================
+    fig.add_trace(go.Scatter(
+        x=df_anual["AÑO"],
+        y=df_anual["INGRESOS TOTALES"],
+        mode="lines+markers+text",
+        name="Ingresos",
+        line=dict(color=color_ing, width=3),
+        marker=dict(size=8),
+        text=[f"{v:,.0f}".replace(",", ".") for v in df_anual["INGRESOS TOTALES"]],
+        textposition="bottom center",
+        textfont=dict(size=12),
+        hovertemplate="<b>Año:</b> %{x}<br><b>Ingresos:</b> %{y:,.2f}<extra></extra>"
+    ))
+
+    # ================================
+    #  LÍNEA: Gastos
+    # ================================
+    fig.add_trace(go.Scatter(
+        x=df_anual["AÑO"],
+        y=df_anual["GASTOS TOTALES"],
+        mode="lines+markers+text",
+        name="Gastos",
+        line=dict(color=color_gas, width=3),
+        marker=dict(size=8),
+        text=[f"{v:,.0f}".replace(",", ".") for v in df_anual["GASTOS TOTALES"]],
+        textposition="top center",
+        textfont=dict(size=12),
+        hovertemplate="<b>Año:</b> %{x}<br><b>Gastos:</b> %{y:,.2f}<extra></extra>"
+    ))
+
+    # ================================
+    #  ANOTACIÓN NF
+    # ================================
+    for i, row in df_anual.iterrows():
+        fig.add_annotation(
+            x=row["AÑO"],
+            y=row["NECESIDAD_FINANCIAMIENTO"],
+            text=f"{row['NECESIDAD_FINANCIAMIENTO']:,.0f}".replace(",", "."),
+            showarrow=False,
+            font=dict(size=12),  # aqui
+            yshift=-18
+        )
+
+    # ================================
+    #  RECUADRO de NECESIDAD DE FINANCIAMIENTO
+    # ================================
+    shapes = []
+    for i, row in df_anual.iterrows():
+        shapes.append(dict(
+            type="rect",
+            xref="x",
+            yref="y",
+            x0=row["AÑO"] - 0.45,
+            x1=row["AÑO"] + 0.45,
+            y0=0,
+            y1=row["NECESIDAD_FINANCIAMIENTO"],
+            line=dict(
+                color=color_borde,
+                width=2,
+                dash="dash"
+            ),
+            fillcolor="rgba(0,0,0,0)"
+        ))
+
+    fig.update_layout(shapes=shapes)
+
+    # ================================
+    #  LAYOUT
+    # ================================
+    fig.update_layout(
+        barmode="stack",
+        width=900,
+        height=650,
+        plot_bgcolor="white",
+        paper_bgcolor="white",
+        title=f"Flujo de Caja del TGN, del {fecha_inicio} al {fecha_fin}",
+        title_font=dict(size=18),
+        legend=dict(
+            orientation="h",
+            y=-0.10,
+            x=0.5,
+            xanchor="center",
+            yanchor="top"
+        )
+    )
+
+    # ================================
+    #  FORMATOS DE EJE
+    # ================================
+    fig.update_yaxes(
+        title=" ",
+        tickformat=".",  # separador de miles con punto
+        separatethousands=True,
+        showgrid=True,
+        gridcolor="lightgray",
+        gridwidth=0.5,
+        zeroline=True,
+        zerolinewidth=1,
+        zerolinecolor="black"
+    )
+
+    fig.update_xaxes(
+        title=" ",
+        tickfont=dict(size=12),
+        tickmode="linear",
+        dtick=1,
+        zeroline=True,
+        zerolinewidth=1,
+        zerolinecolor="black"
+    )
+
+    fig.update_layout(shapes=shapes)
+
+    # Leyenda de Necesidad de financiamiento
+    fig.add_trace(go.Scatter(
+        x=[None],
+        y=[None],
+        mode="lines",
+        line=dict(color=color_borde, width=2, dash="dash"),
+        name="Necesidad de financiamiento"
+    ))
+
+    fig.show()
+
+
+# USO
+grafico_tgn_periodo(
+    archivo_excel="1. Bases de Datos/2. BD FC TGN DIARIO.xlsx",
+    hoja="BD DIARIO TGN",
+    fecha_inicio="02-01",
+    fecha_fin="31-12"
+)
+
+
+
+
+```
+
+
+# Ingresos (sobre la línea)
+
+::: {.panel-tabset}
+
+## Ingresos corrientes
+
+```{python}
+#| echo: false
+#| warning: false
+#| message: false
+
+import pandas as pd
+import plotly.express as px
+
+def grafico_ingresos_periodo(archivo_excel, hoja, fecha_inicio, fecha_fin, años_filtrar=None):
+    """
+    Crea gráfico apilado de ingresos por tipo para un periodo específico de cada año.
+
+    Parameters:
+    - archivo_excel: ruta del archivo .xlsx
+    - hoja: nombre de la hoja Excel
+    - fecha_inicio: str "dd-mm", ejemplo "02-01"
+    - fecha_fin: str "dd-mm", ejemplo "13-11"
+    - años_filtrar: lista de años a incluir (default None = todos los años)
+    """
+
+    # Cargar archivo Excel
+    df = pd.read_excel(archivo_excel, sheet_name=hoja)
+    df["FECHA"] = pd.to_datetime(df["FECHA"])
+    df["AÑO"] = df["FECHA"].dt.year
+
+    # Limpiar nombres y valores
+    df.columns = df.columns.str.replace(r'\s+', ' ', regex=True).str.strip()
+    df = df.apply(lambda col: col.str.strip() if col.dtype == "object" else col)
+
+    # Convertir fechas de inicio y fin a día y mes
+    inicio_dia, inicio_mes = map(int, fecha_inicio.split("-"))
+    fin_dia, fin_mes = map(int, fecha_fin.split("-"))
+
+    # Filtrar periodo para cada año
+    periodo_mask = (
+        ((df["FECHA"].dt.month > inicio_mes) | ((df["FECHA"].dt.month == inicio_mes) & (df["FECHA"].dt.day >= inicio_dia))) &
+        ((df["FECHA"].dt.month < fin_mes) | ((df["FECHA"].dt.month == fin_mes) & (df["FECHA"].dt.day <= fin_dia)))
+    )
+    if años_filtrar:
+        periodo_mask &= df["AÑO"].isin(años_filtrar)
+
+    df_periodo = df[periodo_mask]
+
+    # Columnas de ingresos
+    componentes = ["INGRESOS TRIBUTARIOS", "HIDROCARBUROS", "OTROS INGRESOS CORRIENTES"]
+
+    # Agrupar por año
+    df_group = df_periodo.groupby("AÑO")[componentes].sum().reset_index()
+    df_group.rename(columns={"AÑO": "Año"}, inplace=True)
+    df_group["TOTAL"] = df_group[componentes].sum(axis=1)
+
+    # Crear etiquetas formateadas sin decimales y con punto
+    for col in componentes:
+        df_group[col + "_TXT"] = df_group[col].apply(lambda x: f"{x:,.0f}".replace(",", "."))
+
+    # Crear gráfico apilado
+    fig = px.bar(
+        df_group,
+        x="Año",
+        y=componentes,
+        title=f"Ingresos corrientes, del {fecha_inicio} al {fecha_fin}"
+    )
+
+    # Etiquetas de datos para cada componente
+    for i, col in enumerate(componentes):
+        fig.data[i].text = df_group[col + "_TXT"]
+        fig.data[i].textposition = "inside"
+        fig.data[i].textfont = dict(size=14, color="white")
+
+    # Añadir TOTAL arriba de cada barra
+    for i, total in enumerate(df_group["TOTAL"]):
+        fig.add_annotation(
+            x=df_group["Año"][i],
+            y=total,
+            text=f'{total:,.0f}'.replace(",", "."),
+            showarrow=False,
+            font=dict(size=14, color="black"),
+            yshift=10
+        )
+
+    # Opciones visuales
+    fig.update_traces(marker_line_width=0.5, marker_line_color="black", opacity=0.85)
+
+    # Layout
+    fig.update_layout(
+        barmode='stack',
+        width=850,
+        height=550,
+        plot_bgcolor="white",
+        title_font=dict(size=18),
+        font=dict(size=13),
+        legend_title_text=" ",
+
+        # Leyenda debajo del eje X
+        legend=dict(
+            orientation="h",
+            y=-0.08,
+            x=0.5,
+            xanchor="center"
+        )
+    )
+
+    # Formato eje Y
+    fig.update_yaxes(
+        title=" ",
+        showgrid=True,
+        gridwidth=0.5,
+        gridcolor="lightgray",
+        separatethousands=True,
+        tickformat='{x:,.0f}',
+        zeroline=True,
+        zerolinewidth=1,
+        zerolinecolor="black"
+    )
+
+    # Formato eje X
+    fig.update_xaxes(
+        title=" ",
+        tickfont=dict(size=12),
+        title_font=dict(size=14),
+        tickmode="linear",
+        dtick=1,
+        zeroline=True,
+        zerolinewidth=1,
+        zerolinecolor="black"
+    )
+
+    fig.show()
+
+
+# --- EJEMPLO DE USO ---
+grafico_ingresos_periodo(
+    archivo_excel="1. Bases de Datos/2. BD FC TGN DIARIO.xlsx",
+    hoja="BD DIARIO TGN",
+    fecha_inicio="02-01",
+    fecha_fin="31-12",
+    años_filtrar=[2016,2017,2018,2019,2020,2021,2022,2023,2024,2025]
+)
+
+```
+
+
+## Ingresos tributarios
+
+# Ingresos tributarios: renta interna, IEHD, IDH, ITF, renta aduanera
+
+<br>
+
+```{python}
+#| echo: false
+#| warning: false
+#| message: false
+
+import pandas as pd
+import plotly.express as px
+
+def grafico_tributarios_periodo(archivo_excel, hoja, fecha_inicio, fecha_fin, años_filtrar=None):
+    """
+    Crea gráfico apilado de ingresos por tipo para un periodo específico de cada año.
+
+    Parameters:
+    - archivo_excel: ruta del archivo .xlsx
+    - hoja: nombre de la hoja Excel
+    - fecha_inicio: str "dd-mm", ejemplo "02-01"
+    - fecha_fin: str "dd-mm", ejemplo "13-11"
+    - años_filtrar: lista de años a incluir (default None = todos los años)
+    """
+
+    # Cargar archivo Excel
+    df = pd.read_excel(archivo_excel, sheet_name=hoja)
+    df["FECHA"] = pd.to_datetime(df["FECHA"])
+    df["AÑO"] = df["FECHA"].dt.year
+
+    # Limpiar nombres y valores
+    df.columns = df.columns.str.replace(r'\s+', ' ', regex=True).str.strip()
+    df = df.apply(lambda col: col.str.strip() if col.dtype == "object" else col)
+
+    # Convertir fechas de inicio y fin a día y mes
+    inicio_dia, inicio_mes = map(int, fecha_inicio.split("-"))
+    fin_dia, fin_mes = map(int, fecha_fin.split("-"))
+
+    # Filtrar periodo para cada año
+    periodo_mask = (
+        ((df["FECHA"].dt.month > inicio_mes) | ((df["FECHA"].dt.month == inicio_mes) & (df["FECHA"].dt.day >= inicio_dia))) &
+        ((df["FECHA"].dt.month < fin_mes) | ((df["FECHA"].dt.month == fin_mes) & (df["FECHA"].dt.day <= fin_dia)))
+    )
+    if años_filtrar:
+        periodo_mask &= df["AÑO"].isin(años_filtrar)
+
+    df_periodo = df[periodo_mask]
+
+    # Columnas de ingresos
+    componentes = ["Renta Interna", "IEHD", "IDH", "ITF"]
+
+    # Agrupar por año
+    df_group = df_periodo.groupby("AÑO")[componentes].sum().reset_index()
+    df_group.rename(columns={"AÑO": "Año"}, inplace=True)
+    df_group["TOTAL"] = df_group[componentes].sum(axis=1)
+
+    # Crear etiquetas formateadas sin decimales y con punto
+    for col in componentes:
+        df_group[col + "_TXT"] = df_group[col].apply(lambda x: f"{x:,.0f}".replace(",", "."))
+
+    # Crear gráfico apilado
+    fig = px.bar(
+        df_group,
+        x="Año",
+        y=componentes,
+        title=f"Ingresos tributarios, del {fecha_inicio} al {fecha_fin}"
+    )
+
+    # Etiquetas de datos para cada componente
+    for i, col in enumerate(componentes):
+        fig.data[i].text = df_group[col + "_TXT"]
+        fig.data[i].textposition = "inside"
+        fig.data[i].textfont = dict(size=14, color="white")
+
+    # Añadir TOTAL arriba de cada barra
+    for i, total in enumerate(df_group["TOTAL"]):
+        fig.add_annotation(
+            x=df_group["Año"][i],
+            y=total,
+            text=f'{total:,.0f}'.replace(",", "."),
+            showarrow=False,
+            font=dict(size=14, color="black"),
+            yshift=10
+        )
+
+    # Opciones visuales
+    fig.update_traces(marker_line_width=0.5, marker_line_color="black", opacity=0.85)
+
+    # Layout
+    fig.update_layout(
+        barmode='stack',
+        width=850,
+        height=550,
+        plot_bgcolor="white",
+        title_font=dict(size=18),
+        font=dict(size=13),
+        legend_title_text=" ",
+
+        # Leyenda debajo del eje X
+        legend=dict(
+            orientation="h",
+            y=-0.08,
+            x=0.5,
+            xanchor="center"
+        )
+    )
+
+    # Formato eje Y
+    fig.update_yaxes(
+        title=" ",
+        showgrid=True,
+        gridwidth=0.5,
+        gridcolor="lightgray",
+        separatethousands=True,
+        tickformat='{x:,.0f}',
+        zeroline=True,
+        zerolinewidth=1,
+        zerolinecolor="black"
+    )
+
+    # Formato eje X
+    fig.update_xaxes(
+        title=" ",
+        tickfont=dict(size=12),
+        title_font=dict(size=14),
+        tickmode="linear",
+        dtick=1,
+        zeroline=True,
+        zerolinewidth=1,
+        zerolinecolor="black"
+    )
+
+    fig.show()
+
+
+# --- EJEMPLO DE USO ---
+grafico_tributarios_periodo(
+    archivo_excel="1. Bases de Datos/2. BD FC TGN DIARIO.xlsx",
+    hoja="BD DIARIO TGN",
+    fecha_inicio="02-01",
+    fecha_fin="31-12",
+    años_filtrar=[2016,2017,2018,2019,2020,2021,2022,2023,2024,2025]
+)
+
+```
+
+<br>
+<br>
+
+```{python}
+#| echo: false
+#| warning: false
+#| message: false
+
+import pandas as pd
+import plotly.express as px
+
+def grafico_renta_aduanera_periodo(archivo_excel, hoja, fecha_inicio, fecha_fin, años_filtrar=None):
+    """
+    Gráfico anual de Renta Aduanera para un periodo específico.
+    """
+
+    # Cargar archivo
+    df = pd.read_excel(archivo_excel, sheet_name=hoja)
+    df["FECHA"] = pd.to_datetime(df["FECHA"])
+    df["AÑO"] = df["FECHA"].dt.year
+
+    # Normalizar columnas
+    df.columns = df.columns.str.replace(r'\s+', ' ', regex=True).str.strip()
+    df = df.apply(lambda col: col.str.strip() if col.dtype == "object" else col)
+
+    # Convertir fechas del periodo
+    inicio_dia, inicio_mes = map(int, fecha_inicio.split("-"))
+    fin_dia, fin_mes = map(int, fecha_fin.split("-"))
+
+    # Filtro por periodo
+    periodo_mask = (
+        ((df["FECHA"].dt.month > inicio_mes) | ((df["FECHA"].dt.month == inicio_mes) & (df["FECHA"].dt.day >= inicio_dia))) &
+        ((df["FECHA"].dt.month < fin_mes) | ((df["FECHA"].dt.month == fin_mes) & (df["FECHA"].dt.day <= fin_dia)))
+    )
+
+    if años_filtrar:
+        periodo_mask &= df["AÑO"].isin(años_filtrar)
+
+    df_periodo = df[periodo_mask]
+
+    # COLUMNA ÚNICA
+    componente = "Renta Aduanera"
+
+    # Agrupar
+    df_group = df_periodo.groupby("AÑO")[[componente]].sum().reset_index()
+    df_group.rename(columns={"AÑO": "Año"}, inplace=True)
+
+    # Total = igual al componente (gráfico no apilado)
+    df_group["TOTAL"] = df_group[componente]
+
+    # Etiqueta TXT
+    df_group[componente + "_TXT"] = df_group[componente].apply(lambda x: f"{x:,.0f}".replace(",", "."))
+
+    # Gráfico de barras (una sola barra por año)
+    fig = px.bar(
+        df_group,
+        x="Año",
+        y=componente,
+        title=f"Renta aduanera, del {fecha_inicio} al {fecha_fin}"
+    )
+
+    # Etiquetas internas
+    fig.data[0].text = df_group[componente + "_TXT"]
+    fig.data[0].textposition = "inside"
+    fig.data[0].textfont = dict(size=14, color="white")
+
+    # Etiqueta TOTAL arriba
+    for i, total in enumerate(df_group["TOTAL"]):
+        fig.add_annotation(
+            x=df_group["Año"][i],
+            y=total,
+            text=f'{total:,.0f}'.replace(",", "."),
+            showarrow=False,
+            font=dict(size=14, color="black"),
+            yshift=10
+        )
+
+    # Estética
+    fig.update_traces(
+        marker_line_width=0.5,
+        marker_line_color="black",
+        opacity=0.9
+    )
+
+    fig.update_layout(
+        width=850,
+        height=550,
+        plot_bgcolor="white",
+        title_font=dict(size=18),
+        font=dict(size=13),
+        legend_title_text=" ",
+
+        legend=dict(
+            orientation="h",
+            y=-0.10,
+            x=0.5,
+            xanchor="center"
+        )
+    )
+
+    # Eje Y
+    fig.update_yaxes(
+        title=" ",
+        showgrid=True,
+        gridwidth=0.5,
+        gridcolor="lightgray",
+        separatethousands=True,
+        tickformat='{x:,.0f}',
+        zeroline=True,
+        zerolinewidth=1,
+        zerolinecolor="black"
+    )
+
+    # Eje X
+    fig.update_xaxes(
+        title=" ",
+        tickfont=dict(size=12),
+        dtick=1
+    )
+
+    fig.show()
+
+
+
+# --- EJEMPLO DE USO ---
+grafico_renta_aduanera_periodo(
+    archivo_excel="1. Bases de Datos/2. BD FC TGN DIARIO.xlsx",
+    hoja="BD DIARIO TGN",
+    fecha_inicio="02-01",
+    fecha_fin="31-12",
+    años_filtrar=[2016,2017,2018,2019,2020,2021,2022,2023,2024,2025]
+)
+
+```
+
+## Ingresos por hidrocarburos 
+
+```{python}
+#| echo: false
+#| warning: false
+#| message: false
+
+import pandas as pd
+import plotly.express as px
+
+def grafico_hidrocarburos_periodo(archivo_excel, hoja, fecha_inicio, fecha_fin, años_filtrar=None):
+    """
+    Crea gráfico apilado para ingresos por hidrocarburos:
+    - Participaciones TGN
+    - Patentes Petroleras
+    """
+
+    # Cargar archivo Excel
+    df = pd.read_excel(archivo_excel, sheet_name=hoja)
+    df["FECHA"] = pd.to_datetime(df["FECHA"])
+    df["AÑO"] = df["FECHA"].dt.year
+
+    # Normalizar texto
+    df.columns = df.columns.str.replace(r'\s+', ' ', regex=True).str.strip()
+    df = df.apply(lambda col: col.str.strip() if col.dtype == "object" else col)
+
+    # Fechas (dd-mm)
+    inicio_dia, inicio_mes = map(int, fecha_inicio.split("-"))
+    fin_dia, fin_mes = map(int, fecha_fin.split("-"))
+
+    # Filtro período
+    periodo_mask = (
+        ((df["FECHA"].dt.month > inicio_mes) | ((df["FECHA"].dt.month == inicio_mes) & (df["FECHA"].dt.day >= inicio_dia))) &
+        ((df["FECHA"].dt.month < fin_mes) | ((df["FECHA"].dt.month == fin_mes) & (df["FECHA"].dt.day <= fin_dia)))
+    )
+
+    if años_filtrar:
+        periodo_mask &= df["AÑO"].isin(años_filtrar)
+
+    df_periodo = df[periodo_mask]
+
+    # COLUMNAS DE HIDROCARBUROS
+    componentes = ["Participaciones TGN", "Patentes Petroleras"]
+
+    # Agrupar por año
+    df_group = df_periodo.groupby("AÑO")[componentes].sum().reset_index()
+    df_group.rename(columns={"AÑO": "Año"}, inplace=True)
+
+    # Total para la etiqueta superior
+    df_group["TOTAL"] = df_group[componentes].sum(axis=1)
+
+    # Etiquetas formateadas
+    for col in componentes:
+        df_group[col + "_TXT"] = df_group[col].apply(lambda x: f"{x:,.0f}".replace(",", "."))
+
+    # Crear gráfico apilado
+    fig = px.bar(
+        df_group,
+        x="Año",
+        y=componentes,
+        title=f"Ingresos por hidrocarburos, del {fecha_inicio} al {fecha_fin}"
+    )
+
+    # Etiquetas dentro de cada sección apilada
+    for i, col in enumerate(componentes):
+        fig.data[i].text = df_group[col + "_TXT"]
+        fig.data[i].textposition = "inside"
+        fig.data[i].textfont = dict(size=14, color="white")
+
+    # Etiqueta Total arriba
+    for i, total in enumerate(df_group["TOTAL"]):
+        fig.add_annotation(
+            x=df_group["Año"][i],
+            y=total,
+            text=f'{total:,.0f}'.replace(",", "."),
+            showarrow=False,
+            font=dict(size=14, color="black"),
+            yshift=10
+        )
+
+    # Estética
+    fig.update_traces(marker_line_width=0.5, marker_line_color="black", opacity=0.9)
+
+    fig.update_layout(
+        barmode='stack',
+        width=850,
+        height=550,
+        plot_bgcolor="white",
+        title_font=dict(size=18),
+        font=dict(size=13),
+        legend_title_text=" ",
+
+        # Leyenda debajo
+        legend=dict(
+            orientation="h",
+            y=-0.08,
+            x=0.5,
+            xanchor="center"
+        )
+    )
+
+    # Eje Y formateado
+    fig.update_yaxes(
+        title=" ",
+        showgrid=True,
+        gridwidth=0.5,
+        gridcolor="lightgray",
+        separatethousands=True,
+        tickformat='{x:,.0f}',
+        zeroline=True,
+        zerolinewidth=1,
+        zerolinecolor="black"
+    )
+
+    # Eje X
+    fig.update_xaxes(
+        title=" ",
+        tickfont=dict(size=12),
+        dtick=1
+    )
+
+    fig.show()
+
+
+# --- EJEMPLO ---
+grafico_hidrocarburos_periodo(
+    archivo_excel="1. Bases de Datos/2. BD FC TGN DIARIO.xlsx",
+    hoja="BD DIARIO TGN",
+    fecha_inicio="02-01",
+    fecha_fin="31-12",
+    años_filtrar=[2016,2017,2018,2019,2020,2021,2022,2023,2024,2025]
+)
+
+```
+
+## Otros ingresos corrientes
+
+```{python}
+#| echo: false
+#| warning: false
+#| message: false
+
+import pandas as pd
+import plotly.express as px
+
+def grafico_otros_ingresos_periodo(archivo_excel, hoja, fecha_inicio, fecha_fin, años_filtrar=None):
+    """
+    Crea gráfico apilado para otros ingresos corrientes:
+    - Otros Ingresos
+    - Seguridad Social
+    """
+
+    # Cargar archivo Excel
+    df = pd.read_excel(archivo_excel, sheet_name=hoja)
+    df["FECHA"] = pd.to_datetime(df["FECHA"])
+    df["AÑO"] = df["FECHA"].dt.year
+
+    # Normalizar texto
+    df.columns = df.columns.str.replace(r'\s+', ' ', regex=True).str.strip()
+    df = df.apply(lambda col: col.str.strip() if col.dtype == "object" else col)
+
+    # Fechas (dd-mm)
+    inicio_dia, inicio_mes = map(int, fecha_inicio.split("-"))
+    fin_dia, fin_mes = map(int, fecha_fin.split("-"))
+
+    # Filtro período
+    periodo_mask = (
+        ((df["FECHA"].dt.month > inicio_mes) | ((df["FECHA"].dt.month == inicio_mes) & (df["FECHA"].dt.day >= inicio_dia))) &
+        ((df["FECHA"].dt.month < fin_mes) | ((df["FECHA"].dt.month == fin_mes) & (df["FECHA"].dt.day <= fin_dia)))
+    )
+
+    if años_filtrar:
+        periodo_mask &= df["AÑO"].isin(años_filtrar)
+
+    df_periodo = df[periodo_mask]
+
+    # COLUMNAS DE OTROS INGRESOS CORRIENTES
+    componentes = ["Otros Ingresos", "Otros Ingresos - Seguridad Social"]
+
+    # Agrupar por año
+    df_group = df_periodo.groupby("AÑO")[componentes].sum().reset_index()
+    df_group.rename(columns={"AÑO": "Año"}, inplace=True)
+
+    # Total anual
+    df_group["TOTAL"] = df_group[componentes].sum(axis=1)
+
+    # Etiquetas formateadas con . como separador
+    for col in componentes:
+        df_group[col + "_TXT"] = df_group[col].apply(lambda x: f"{x:,.0f}".replace(",", "."))
+
+    # Crear gráfico apilado
+    fig = px.bar(
+        df_group,
+        x="Año",
+        y=componentes,
+        title=f"Otros ingresos corrientes, del {fecha_inicio} al {fecha_fin}"
+    )
+
+    # Etiquetas internas por componente
+    for i, col in enumerate(componentes):
+        fig.data[i].text = df_group[col + "_TXT"]
+        fig.data[i].textposition = "inside"
+        fig.data[i].textfont = dict(size=14, color="white")
+
+    # Etiqueta TOTAL arriba
+    for i, total in enumerate(df_group["TOTAL"]):
+        fig.add_annotation(
+            x=df_group["Año"][i],
+            y=total,
+            text=f'{total:,.0f}'.replace(",", "."),
+            showarrow=False,
+            font=dict(size=14, color="black"),
+            yshift=10
+        )
+
+    # Detalles visuales
+    fig.update_traces(
+        marker_line_width=0.5,
+        marker_line_color="black",
+        opacity=0.9
+    )
+
+    fig.update_layout(
+        barmode='stack',
+        width=850,
+        height=550,
+        plot_bgcolor="white",
+        title_font=dict(size=18),
+        font=dict(size=13),
+        legend_title_text=" ",
+
+        # Leyenda abajo
+        legend=dict(
+            orientation="h",
+            y=-0.08,
+            x=0.5,
+            xanchor="center"
+        )
+    )
+
+    # Eje Y formateado
+    fig.update_yaxes(
+        title=" ",
+        showgrid=True,
+        gridwidth=0.5,
+        gridcolor="lightgray",
+        separatethousands=True,
+        tickformat='{x:,.0f}',
+        zeroline=True,
+        zerolinewidth=1,
+        zerolinecolor="black"
+    )
+
+    # Eje X
+    fig.update_xaxes(
+        title=" ",
+        tickfont=dict(size=12),
+        dtick=1
+    )
+
+    fig.show()
+
+
+
+# --- EJEMPLO DE USO ---
+grafico_otros_ingresos_periodo(
+    archivo_excel="1. Bases de Datos/2. BD FC TGN DIARIO.xlsx",
+    hoja="BD DIARIO TGN",
+    fecha_inicio="02-01",
+    fecha_fin="31-12",
+    años_filtrar=[2016,2017,2018,2019,2020,2021,2022,2023,2024,2025]
+)
+
+```
+
+# Transferencias de autoridades
+
+```{python}
+#| echo: false
+#| warning: false
+#| message: false
+
+import pandas as pd
+import plotly.express as px
+
+def ranking_autoridades_periodo(archivo_excel, hoja, fecha_inicio, fecha_fin):
+    """
+    Crea ranking acumulado de autoridades (ANH, AETN, APS, ASFI, AJ, AAPS, ATT, AEMP, ABT)
+    dentro de un rango de fechas específico del año 2025.
+    """
+
+    # Cargar archivo
+    df = pd.read_excel(archivo_excel, sheet_name=hoja)
+
+    # Normalizar columnas
+    df.columns = df.columns.str.replace(r'\s+', ' ', regex=True).str.strip()
+
+    # Convertir FECHA a datetime
+    df["FECHA"] = pd.to_datetime(df["FECHA"])
+
+    # Convertir el rango solicitado a datetime
+    fecha_inicio = pd.to_datetime(fecha_inicio, format="%d-%m-%Y")
+    fecha_fin    = pd.to_datetime(fecha_fin, format="%d-%m-%Y")
+
+    # Filtrar periodo
+    df_periodo = df[(df["FECHA"] >= fecha_inicio) & (df["FECHA"] <= fecha_fin)]
+
+    # Columnas de autoridades
+    autoridades = ["ANH", "AETN", "APS", "ASFI", "AAPS", "ATT", "AEMP", "ABT"]
+
+    # Acumulado por autoridad
+    df_sum = df_periodo[autoridades].sum().reset_index()
+    df_sum.columns = ["Autoridad", "Total"]
+
+    # Orden descendente (ranking)
+    df_sum = df_sum.sort_values("Total", ascending=False)
+
+    # Etiquetas con formato 1.234.567
+    df_sum["Total_TXT"] = df_sum["Total"].apply(lambda x: f"{x:,.0f}".replace(",", "."))
+
+    # Gráfico de ranking horizontal
+    fig = px.bar(
+        df_sum,
+        x="Total",
+        y="Autoridad",
+        orientation="h",
+        title=f"Ranking de Ingresos por Autoridad ({fecha_inicio.date()} al {fecha_fin.date()})"
+    )
+
+    # Etiquetas dentro de la barra
+    fig.update_traces(
+        text=df_sum["Total_TXT"],
+        textposition="inside",
+        textfont=dict(size=14, color="white"),
+        marker_line_width=0.8,
+        marker_line_color="black",
+        opacity=0.90
+    )
+
+    # Eje Y invertido (mayores arriba)
+    fig.update_layout(
+        yaxis=dict(autorange="reversed"),
+        width=850,
+        height=550,
+        plot_bgcolor="white",
+        title_font=dict(size=20),
+        font=dict(size=13),
+        showlegend=False,
+        margin=dict(l=100, r=40, t=80, b=40)
+    )
+
+    # Eje X con separadores de miles
+    fig.update_xaxes(
+        title=" ",
+        tickformat=',.0f',
+        separatethousands=True,
+        gridcolor='lightgray'
+    )
+
+    fig.update_yaxes(title=" ")
+
+    fig.show()
+
+
+
+# --- EJEMPLO DE USO ---
+ranking_autoridades_periodo(
+    archivo_excel="1. Bases de Datos/autoridades.xlsx",
+    hoja="Hoja1",
+    fecha_inicio="01-01-2025",
+    fecha_fin="12-11-2025"
+)
+
+```
+
+
+:::
+
+
+
+
+# Principales gastos sobre la línea
+
+::: {.panel-tabset}
+
+## Sueldos 
+
+```{python}
+#| echo: false
+#| warning: false
+#| message: false
+
+import pandas as pd
+import plotly.express as px
+
+def grafico_sueldos_periodo(archivo_excel, hoja, fecha_inicio, fecha_fin, años_filtrar=None):
+    """
+    Crea gráfico apilado de sueldos del TGN para un periodo específico de cada año.
+
+    Parameters:
+    - archivo_excel: ruta del archivo .xlsx
+    - hoja: nombre de la hoja Excel
+    - fecha_inicio: str "dd-mm", ejemplo "02-01"
+    - fecha_fin: str "dd-mm", ejemplo "13-11"
+    - años_filtrar: lista de años a incluir (default None = todos los años)
+    """
+
+    # Cargar archivo Excel
+    df = pd.read_excel(archivo_excel, sheet_name=hoja)
+    df["FECHA"] = pd.to_datetime(df["FECHA"])
+    df["AÑO"] = df["FECHA"].dt.year
+
+    # Limpiar nombres y valores
+    df.columns = df.columns.str.replace(r'\s+', ' ', regex=True).str.strip()
+    df = df.apply(lambda col: col.str.strip() if col.dtype == "object" else col)
+
+    # Convertir fechas de inicio y fin a día y mes
+    inicio_dia, inicio_mes = map(int, fecha_inicio.split("-"))
+    fin_dia, fin_mes = map(int, fecha_fin.split("-"))
+
+    # Filtrar periodo para cada año
+    periodo_mask = (
+        ((df["FECHA"].dt.month > inicio_mes) | ((df["FECHA"].dt.month == inicio_mes) & (df["FECHA"].dt.day >= inicio_dia))) &
+        ((df["FECHA"].dt.month < fin_mes) | ((df["FECHA"].dt.month == fin_mes) & (df["FECHA"].dt.day <= fin_dia)))
+    )
+    if años_filtrar:
+        periodo_mask &= df["AÑO"].isin(años_filtrar)
+
+    df_periodo = df[periodo_mask]
+
+    # Columnas de componentes
+    componentes = [
+        "Magisterio Fiscal",
+        "Defensa Nacional",
+        "Salud Pública",
+        "Policia Nacional",
+        "Resto Entidades"
+    ]
+
+    # Agrupar por año
+    df_group = df_periodo.groupby("AÑO")[componentes + ["SUELDOS"]].sum().reset_index()
+    df_group.rename(columns={"AÑO": "Año"}, inplace=True)
+
+    # Crear etiquetas formateadas sin decimales y con punto
+    for col in componentes:
+        df_group[col + "_TXT"] = df_group[col].apply(lambda x: f"{x:,.0f}".replace(",", "."))
+
+    # Crear gráfico apilado
+    fig = px.bar(
+        df_group,
+        x="Año",
+        y=componentes,
+        title=f"Sueldos por sectores, del {fecha_inicio} al {fecha_fin}"
+    )
+
+    # Etiquetas de datos para cada componente
+    for i, col in enumerate(componentes):
+        fig.data[i].text = df_group[col + "_TXT"]
+        fig.data[i].textposition = "inside"
+        fig.data[i].textfont = dict(size=14, color="white")
+
+    # Añadir TOTAL arriba de cada barra
+    for i, total in enumerate(df_group["SUELDOS"]):
+        fig.add_annotation(
+            x=df_group["Año"][i],
+            y=total,
+            text=f'{total:,.0f}'.replace(",", "."),
+            showarrow=False,
+            font=dict(size=14, color="black"),
+            yshift=10
+        )
+
+    # Opciones visuales
+    fig.update_traces(marker_line_width=0.5, marker_line_color="black", opacity=0.85)
+
+    # Layout
+    fig.update_layout(
+        barmode='stack',
+        width=850,
+        height=550,
+        plot_bgcolor="white",
+        title_font=dict(size=18),
+        font=dict(size=13),
+        legend_title_text=" ",
+
+        # Leyenda debajo del eje X
+        legend=dict(
+            orientation="h",
+            y=-0.08,
+            x=0.5,
+            xanchor="center"
+        )
+    )
+
+    # Formato eje Y
+    fig.update_yaxes(
+        #range=[0, 4800],
+        title=" ",
+        showgrid=True,
+        gridwidth=0.5,
+        gridcolor="lightgray",
+        separatethousands=True,
+        tickformat='{x:,.0f}',
+        zeroline=True,          # línea eje Y
+        zerolinewidth=1,
+        zerolinecolor="black"
+    )
+
+    # Formato eje X
+    fig.update_xaxes(
+        title=" ",
+        tickfont=dict(size=12),
+        title_font=dict(size=14),
+        tickmode="linear",
+        dtick=1,
+        zeroline=True,          # línea eje X
+        zerolinewidth=1,
+        zerolinecolor="black"
+    )
+
+    fig.show()
+
+
+# --- EJEMPLO DE USO ---
+grafico_sueldos_periodo(
+    archivo_excel="1. Bases de Datos/2. BD FC TGN DIARIO.xlsx",
+    hoja="BD DIARIO TGN",
+    fecha_inicio="02-01",
+    fecha_fin="31-12",
+    años_filtrar=[2016, 2017, 2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025]
+)
+
+```
+
+## Aporte laboral y patronal
+
+```{python}
+#| echo: false
+#| warning: false
+#| message: false
+
+import pandas as pd
+import plotly.express as px
+
+def grafico_aportes_periodo(archivo_excel, hoja, fecha_inicio, fecha_fin, años_filtrar=None):
+    """
+    Crea gráfico apilado de aportes (Laboral + Patronal) del TGN para un periodo específico de cada año.
+    Muestra el total de ambos aportes encima de cada barra.
+
+    Parameters:
+    - archivo_excel: ruta del archivo .xlsx
+    - hoja: nombre de la hoja Excel
+    - fecha_inicio: str "dd-mm", ejemplo "02-01"
+    - fecha_fin: str "dd-mm", ejemplo "13-11"
+    - años_filtrar: lista de años a incluir (default None = todos los años)
+    """
+
+    # Cargar archivo Excel
+    df = pd.read_excel(archivo_excel, sheet_name=hoja)
+    df["FECHA"] = pd.to_datetime(df["FECHA"])
+    df["AÑO"] = df["FECHA"].dt.year
+
+    # Limpiar nombres y valores
+    df.columns = df.columns.str.replace(r'\s+', ' ', regex=True).str.strip()
+    df = df.apply(lambda col: col.str.strip() if col.dtype == "object" else col)
+
+    # Convertir fechas de inicio y fin a día y mes
+    inicio_dia, inicio_mes = map(int, fecha_inicio.split("-"))
+    fin_dia, fin_mes = map(int, fecha_fin.split("-"))
+
+    # Filtrar periodo para cada año
+    periodo_mask = (
+        ((df["FECHA"].dt.month > inicio_mes) | ((df["FECHA"].dt.month == inicio_mes) & (df["FECHA"].dt.day >= inicio_dia))) &
+        ((df["FECHA"].dt.month < fin_mes) | ((df["FECHA"].dt.month == fin_mes) & (df["FECHA"].dt.day <= fin_dia)))
+    )
+    if años_filtrar:
+        periodo_mask &= df["AÑO"].isin(años_filtrar)
+
+    df_periodo = df[periodo_mask]
+
+    # Columnas a graficar
+    componentes = ["APORTE LABORAL", "Aporte Patronal"]
+
+    # Agrupar por año
+    df_group = df_periodo.groupby("AÑO")[componentes].sum().reset_index()
+    df_group.rename(columns={"AÑO": "Año"}, inplace=True)
+
+    # Crear columna TOTAL
+    df_group["TOTAL_APORTES"] = df_group["APORTE LABORAL"] + df_group["Aporte Patronal"]
+
+    # Etiquetas formateadas con punto
+    for col in componentes:
+        df_group[col + "_TXT"] = df_group[col].apply(lambda x: f"{x:,.0f}".replace(",", "."))
+    df_group["TOTAL_TXT"] = df_group["TOTAL_APORTES"].apply(lambda x: f"{x:,.0f}".replace(",", "."))
+
+    # Crear gráfico apilado
+    fig = px.bar(
+        df_group,
+        x="Año",
+        y=componentes,
+        title=f"Aportes laborales y patronales, del {fecha_inicio} al {fecha_fin}"
+    )
+
+    # Etiquetas de datos por traza
+    for i, col in enumerate(componentes):
+        fig.data[i].text = df_group[col + "_TXT"]
+        fig.data[i].textposition = "inside"
+        fig.data[i].textfont = dict(size=14, color="white")
+
+    # Añadir TOTAL arriba de la barra
+    for i, total in enumerate(df_group["TOTAL_APORTES"]):
+        fig.add_annotation(
+            x=df_group["Año"][i],
+            y=total,
+            text=df_group["TOTAL_TXT"][i],
+            showarrow=False,
+            font=dict(size=14, color="black"),
+            yshift=10
+        )
+
+    # Opciones visuales
+    fig.update_traces(marker_line_width=0.5, marker_line_color="black", opacity=0.85)
+
+    # Layout
+    fig.update_layout(
+        barmode='stack',
+        width=850,
+        height=550,
+        plot_bgcolor="white",
+        title_font=dict(size=18),
+        font=dict(size=13),
+        legend_title_text=" ",
+
+        legend=dict(
+            orientation="h",
+            y=-0.08,
+            x=0.5,
+            xanchor="center"
+        )
+    )
+
+    # Formato eje Y
+    fig.update_yaxes(
+        title=" ",
+        showgrid=True,
+        gridwidth=0.5,
+        gridcolor="lightgray",
+        separatethousands=True,
+        tickformat='{x:,.0f}',
+        zeroline=True,
+        zerolinewidth=1,
+        zerolinecolor="black"
+    )
+
+    # Formato eje X
+    fig.update_xaxes(
+        title=" ",
+        tickfont=dict(size=12),
+        title_font=dict(size=14),
+        tickmode="linear",
+        dtick=1,
+        zeroline=True,
+        zerolinewidth=1,
+        zerolinecolor="black"
+    )
+
+    fig.show()
+
+
+# USO
+grafico_aportes_periodo(
+    archivo_excel="1. Bases de Datos/2. BD FC TGN DIARIO.xlsx",
+    hoja="BD DIARIO TGN",
+    fecha_inicio="02-01",
+    fecha_fin="31-12",
+    años_filtrar=[2016, 2017, 2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025]
+)
+
+```
+
+## Intereses de deuda
+
+```{python}
+#| echo: false
+#| warning: false
+#| message: false
+
+import pandas as pd
+import plotly.express as px
+
+def grafico_intereses_periodo(archivo_excel, hoja, fecha_inicio, fecha_fin, años_filtrar=None):
+    """
+    Crea gráfico apilado de intereses de deuda interna y externa del TGN para un periodo específico de cada año.
+    Muestra el total de ambos intereses encima de cada barra.
+
+    Parameters:
+    - archivo_excel: ruta del archivo .xlsx
+    - hoja: nombre de la hoja Excel
+    - fecha_inicio: str "dd-mm", ejemplo "02-01"
+    - fecha_fin: str "dd-mm", ejemplo "13-11"
+    - años_filtrar: lista de años a incluir (default None = todos los años)
+    """
+
+    # Cargar archivo Excel
+    df = pd.read_excel(archivo_excel, sheet_name=hoja)
+    df["FECHA"] = pd.to_datetime(df["FECHA"])
+    df["AÑO"] = df["FECHA"].dt.year
+
+    # Limpiar nombres y valores
+    df.columns = df.columns.str.replace(r'\s+', ' ', regex=True).str.strip()
+    df = df.apply(lambda col: col.str.strip() if col.dtype == "object" else col)
+
+    # Convertir fechas de inicio y fin a día y mes
+    inicio_dia, inicio_mes = map(int, fecha_inicio.split("-"))
+    fin_dia, fin_mes = map(int, fecha_fin.split("-"))
+
+    # Filtrar periodo para cada año
+    periodo_mask = (
+        ((df["FECHA"].dt.month > inicio_mes) | ((df["FECHA"].dt.month == inicio_mes) & (df["FECHA"].dt.day >= inicio_dia))) &
+        ((df["FECHA"].dt.month < fin_mes) | ((df["FECHA"].dt.month == fin_mes) & (df["FECHA"].dt.day <= fin_dia)))
+    )
+    if años_filtrar:
+        periodo_mask &= df["AÑO"].isin(años_filtrar)
+
+    df_periodo = df[periodo_mask]
+
+    # Columnas a graficar
+    componentes = ["INTERESES DEUDA INTERNA", "INTERESES DEUDA EXTERNA"]
+
+    # Agrupar por año
+    df_group = df_periodo.groupby("AÑO")[componentes].sum().reset_index()
+    df_group.rename(columns={"AÑO": "Año"}, inplace=True)
+
+    # Crear columna TOTAL
+    df_group["TOTAL_INTERESES"] = df_group["INTERESES DEUDA INTERNA"] + df_group["INTERESES DEUDA EXTERNA"]
+
+    # Etiquetas formateadas con punto
+    for col in componentes:
+        df_group[col + "_TXT"] = df_group[col].apply(lambda x: f"{x:,.0f}".replace(",", "."))
+    df_group["TOTAL_TXT"] = df_group["TOTAL_INTERESES"].apply(lambda x: f"{x:,.0f}".replace(",", "."))
+
+    # Crear gráfico apilado
+    fig = px.bar(
+        df_group,
+        x="Año",
+        y=componentes,
+        title=f"Intereses de deuda interna y externa, del {fecha_inicio} al {fecha_fin}"
+    )
+
+    # Etiquetas de datos por traza
+    for i, col in enumerate(componentes):
+        fig.data[i].text = df_group[col + "_TXT"]
+        fig.data[i].textposition = "inside"
+        fig.data[i].textfont = dict(size=14, color="white")
+
+    # Añadir TOTAL encima de cada barra
+    for i, total in enumerate(df_group["TOTAL_INTERESES"]):
+        fig.add_annotation(
+            x=df_group["Año"][i],
+            y=total,
+            text=df_group["TOTAL_TXT"][i],
+            showarrow=False,
+            font=dict(size=14, color="black"),
+            yshift=10
+        )
+
+    # Opciones visuales
+    fig.update_traces(marker_line_width=0.5, marker_line_color="black", opacity=0.85)
+
+    # Layout
+    fig.update_layout(
+        barmode='stack',
+        width=850,
+        height=550,
+        plot_bgcolor="white",
+        title_font=dict(size=18),
+        font=dict(size=13),
+        legend_title_text=" ",
+
+        legend=dict(
+            orientation="h",
+            y=-0.08,
+            x=0.5,
+            xanchor="center"
+        )
+    )
+
+    # Formato eje Y
+    fig.update_yaxes(
+        title=" ",
+        showgrid=True,
+        gridwidth=0.5,
+        gridcolor="lightgray",
+        separatethousands=True,
+        tickformat='{x:,.0f}',
+        zeroline=True,
+        zerolinewidth=1,
+        zerolinecolor="black"
+    )
+
+    # Formato eje X
+    fig.update_xaxes(
+        title=" ",
+        tickfont=dict(size=12),
+        title_font=dict(size=14),
+        tickmode="linear",
+        dtick=1,
+        zeroline=True,
+        zerolinewidth=1,
+        zerolinecolor="black"
+    )
+
+    fig.show()
+
+
+# USO 
+grafico_intereses_periodo(
+    archivo_excel="1. Bases de Datos/2. BD FC TGN DIARIO.xlsx",
+    hoja="BD DIARIO TGN",
+    fecha_inicio="02-01",
+    fecha_fin= "31-12",
+    años_filtrar=[2016, 2017, 2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025]
+)
+
+```
+
+
+## Transferencias
+
+```{python}
+#| echo: false
+#| warning: false
+#| message: false
+
+import pandas as pd
+import plotly.express as px
+
+def grafico_transferencias_periodo(archivo_excel, hoja, fecha_inicio, fecha_fin, años_filtrar=None):
+    """
+    Crea gráfico de barras del TOTAL de TRANSFERENCIAS CORRIENTES del TGN
+    para un periodo específico de cada año, mostrando la etiqueta encima.
+    """
+
+    # Cargar archivo
+    df = pd.read_excel(archivo_excel, sheet_name=hoja)
+    df["FECHA"] = pd.to_datetime(df["FECHA"])
+    df["AÑO"] = df["FECHA"].dt.year
+
+    # Limpiar nombres y columnas
+    df.columns = df.columns.str.replace(r'\s+', ' ', regex=True).str.strip()
+    df = df.apply(lambda col: col.str.strip() if col.dtype == "object" else col)
+
+    # Periodo
+    inicio_dia, inicio_mes = map(int, fecha_inicio.split("-"))
+    fin_dia, fin_mes = map(int, fecha_fin.split("-"))
+
+    periodo_mask = (
+        ((df["FECHA"].dt.month > inicio_mes) | ((df["FECHA"].dt.month == inicio_mes) & (df["FECHA"].dt.day >= inicio_dia))) &
+        ((df["FECHA"].dt.month < fin_mes) | ((df["FECHA"].dt.month == fin_mes) & (df["FECHA"].dt.day <= fin_dia)))
+    )
+
+    if años_filtrar:
+        periodo_mask &= df["AÑO"].isin(años_filtrar)
+
+    df_periodo = df[periodo_mask]
+
+    # --- SOLO ESTA COLUMNA ---
+    componente = "TRANSFERENCIAS CORRIENTES"
+
+    # Agrupar
+    df_group = df_periodo.groupby("AÑO")[componente].sum().reset_index()
+    df_group.rename(columns={"AÑO": "Año"}, inplace=True)
+
+    # Texto formateado
+    df_group["TOTAL_TXT"] = df_group[componente].apply(lambda x: f"{x:,.0f}".replace(",", "."))
+
+    # Gráfico
+    fig = px.bar(
+        df_group,
+        x="Año",
+        y=componente,
+        title=f"Transferencias corrientes, del {fecha_inicio} al {fecha_fin}",
+        text="TOTAL_TXT"
+    )
+
+    # Etiquetas dentro de la barra, centradas
+    fig.update_traces(
+        textposition="inside",
+        textfont=dict(size=14, color="white"),
+        marker_line_width=0.5,
+        marker_line_color="black",
+        opacity=0.85
+    )
+
+    # Layout
+    fig.update_layout(
+        width=800,
+        height=450,
+        plot_bgcolor="white",
+        title_font=dict(size=18),
+        font=dict(size=13),
+        legend_title_text=" "
+    )
+
+    fig.update_yaxes(
+        title=" ",
+        showgrid=True,
+        gridwidth=0.5,
+        gridcolor="lightgray",
+        separatethousands=True,
+        tickformat='.,0f',
+        zeroline=True,
+        zerolinewidth=1,
+        zerolinecolor="black"
+    )
+
+    fig.update_xaxes(
+        title=" ",
+        tickfont=dict(size=12),
+        dtick=1,
+        zeroline=True,
+        zerolinewidth=1,
+        zerolinecolor="black"
+    )
+
+    fig.show()
+
+
+# ----------------------
+# USO
+# ----------------------
+grafico_transferencias_periodo(
+    archivo_excel="1. Bases de Datos/2. BD FC TGN DIARIO.xlsx",
+    hoja="BD DIARIO TGN",
+    fecha_inicio="02-01",
+    fecha_fin="31-12",
+    años_filtrar=[2016, 2017, 2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025]
+)
+
+
+```
+
+### Rentas a jubilados
+
+```{python}
+#| echo: false
+#| warning: false
+#| message: false
+
+import pandas as pd
+import plotly.graph_objects as go
+
+def grafico_rentas_lollipop(archivo_excel, hoja, fecha_inicio, fecha_fin, años_filtrar=None):
+    """
+    Gráfico tipo Lollipop (piruleta) para 'Rentas Jubilados' por año.
+    """
+
+    # Cargar archivo
+    df = pd.read_excel(archivo_excel, sheet_name=hoja)
+    df["FECHA"] = pd.to_datetime(df["FECHA"])
+    df["AÑO"] = df["FECHA"].dt.year
+
+    # Limpiar nombres
+    df.columns = df.columns.str.replace(r'\s+', ' ', regex=True).str.strip()
+    df = df.apply(lambda col: col.str.strip() if col.dtype == "object" else col)
+
+    # Periodo
+    inicio_dia, inicio_mes = map(int, fecha_inicio.split("-"))
+    fin_dia, fin_mes = map(int, fecha_fin.split("-"))
+
+    periodo_mask = (
+        ((df["FECHA"].dt.month > inicio_mes) | ((df["FECHA"].dt.month == inicio_mes) & (df["FECHA"].dt.day >= inicio_dia))) &
+        ((df["FECHA"].dt.month < fin_mes) | ((df["FECHA"].dt.month == fin_mes) & (df["FECHA"].dt.day <= fin_dia)))
+    )
+
+    if años_filtrar:
+        periodo_mask &= df["AÑO"].isin(años_filtrar)
+
+    df_periodo = df[periodo_mask]
+
+    # Columna usada
+    componente = "Rentas Jubilados"
+
+    # Agrupar
+    df_group = df_periodo.groupby("AÑO")[componente].sum().reset_index()
+    df_group.rename(columns={"AÑO": "Año"}, inplace=True)
+
+    # Etiquetas formateadas
+    df_group["TXT"] = df_group[componente].apply(lambda x: f"{x:,.0f}".replace(",", "."))
+
+    # -----------------------
+    #      GRÁFICO PIRULETA
+    # -----------------------
+    fig = go.Figure()
+
+    # 1. Línea vertical (palito de la piruleta)
+    for i in range(len(df_group)):
+        fig.add_trace(go.Scatter(
+            x=[df_group["Año"][i], df_group["Año"][i]],
+            y=[0, df_group[componente][i]],
+            mode="lines",
+            line=dict(width=3, color="#4A90E2"),
+            showlegend=False
+        ))
+
+    # 2. Punto grande (la piruleta)
+    fig.add_trace(go.Scatter(
+        x=df_group["Año"],
+        y=df_group[componente],
+        mode="markers+text",
+        marker=dict(size=18, color="#4A90E2"), #, line=dict(width=1.5, color="black"))
+        text=df_group["TXT"],
+        textposition="top center",
+        textfont=dict(size=14),
+        showlegend=False
+    ))
+
+    # Layout
+    fig.update_layout(
+        #title=f"Rentas Jubilados – Gráfico Piruleta ({fecha_inicio} al {fecha_fin})",
+        width=820,
+        height=450,
+        plot_bgcolor="white",
+        font=dict(size=13),
+    )
+
+    # Ejes
+    fig.update_yaxes(
+        title=" ",
+        showgrid=True,
+        gridcolor="lightgray",
+        gridwidth=0.5,
+        separatethousands=True,
+        tickformat='.,0f',
+        zeroline=True,
+        zerolinewidth=1,
+        zerolinecolor="black"
+    )
+
+    fig.update_xaxes(
+        title=" ",
+        tickmode="linear",
+        dtick=1,
+        zeroline=False
+    )
+
+    fig.show()
+
+
+# ----------------------
+# USO
+# ----------------------
+grafico_rentas_lollipop(
+    archivo_excel="1. Bases de Datos/2. BD FC TGN DIARIO.xlsx",
+    hoja="BD DIARIO TGN",
+    fecha_inicio="02-01",
+    fecha_fin="31-12",
+    años_filtrar=[2016, 2017, 2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025]
+)
+
+
+```
+
+### Transferencias a universidades
+
+```{python}
+#| echo: false
+#| warning: false
+#| message: false
+
+import pandas as pd
+import plotly.graph_objects as go
+
+def grafico_universidades_lollipop(archivo_excel, hoja, fecha_inicio, fecha_fin, años_filtrar=None):
+    """
+    Gráfico tipo Lollipop (piruleta) para 'Universidades' por año.
+    """
+
+    # Cargar archivo
+    df = pd.read_excel(archivo_excel, sheet_name=hoja)
+    df["FECHA"] = pd.to_datetime(df["FECHA"])
+    df["AÑO"] = df["FECHA"].dt.year
+
+    # Limpiar nombres
+    df.columns = df.columns.str.replace(r'\s+', ' ', regex=True).str.strip()
+    df = df.apply(lambda col: col.str.strip() if col.dtype == "object" else col)
+
+    # Periodo
+    inicio_dia, inicio_mes = map(int, fecha_inicio.split("-"))
+    fin_dia, fin_mes = map(int, fecha_fin.split("-"))
+
+    periodo_mask = (
+        ((df["FECHA"].dt.month > inicio_mes) | ((df["FECHA"].dt.month == inicio_mes) & (df["FECHA"].dt.day >= inicio_dia))) &
+        ((df["FECHA"].dt.month < fin_mes) | ((df["FECHA"].dt.month == fin_mes) & (df["FECHA"].dt.day <= fin_dia)))
+    )
+
+    if años_filtrar:
+        periodo_mask &= df["AÑO"].isin(años_filtrar)
+
+    df_periodo = df[periodo_mask]
+
+    # Columna usada
+    componente = "Universidades"
+
+    # Agrupar
+    df_group = df_periodo.groupby("AÑO")[componente].sum().reset_index()
+    df_group.rename(columns={"AÑO": "Año"}, inplace=True)
+
+    # Etiquetas formateadas
+    df_group["TXT"] = df_group[componente].apply(lambda x: f"{x:,.0f}".replace(",", "."))
+
+    # -----------------------
+    #      GRÁFICO PIRULETA
+    # -----------------------
+    fig = go.Figure()
+
+    # 1. Línea vertical (palito)
+    for i in range(len(df_group)):
+        fig.add_trace(go.Scatter(
+            x=[df_group["Año"][i], df_group["Año"][i]],
+            y=[0, df_group[componente][i]],
+            mode="lines",
+            line=dict(width=3, color="#4A90E2"),
+            showlegend=False
+        ))
+
+    # 2. Punto grande (piruleta)
+    fig.add_trace(go.Scatter(
+        x=df_group["Año"],
+        y=df_group[componente],
+        mode="markers+text",
+        marker=dict(size=18, color="#4A90E2"),
+        text=df_group["TXT"],
+        textposition="top center",
+        textfont=dict(size=14),
+        showlegend=False
+    ))
+
+    # Layout
+    fig.update_layout(
+        #title=f"Universidades – Gráfico Piruleta ({fecha_inicio} al {fecha_fin})",
+        width=820,
+        height=450,
+        plot_bgcolor="white",
+        font=dict(size=13),
+    )
+
+    # Ejes
+    fig.update_yaxes(
+        title=" ",
+        showgrid=True,
+        gridcolor="lightgray",
+        gridwidth=0.5,
+        separatethousands=True,
+        tickformat='.,0f',
+        zeroline=True,
+        zerolinewidth=1,
+        zerolinecolor="black"
+    )
+
+    fig.update_xaxes(
+        title=" ",
+        tickmode="linear",
+        dtick=1,
+        zeroline=False
+    )
+
+    fig.show()
+
+
+# ----------------------
+# USO
+# ----------------------
+grafico_universidades_lollipop(
+    archivo_excel="1. Bases de Datos/2. BD FC TGN DIARIO.xlsx",
+    hoja="BD DIARIO TGN",
+    fecha_inicio="02-01",
+    fecha_fin="31-12",
+    años_filtrar=[2016, 2017, 2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025]
+)
+
+```
+
+### YPFB: subvención a la importación de diésel oíl
+
+```{python}
+#| echo: false
+#| warning: false
+#| message: false
+
+import pandas as pd
+import plotly.graph_objects as go
+
+def grafico_lollipop_ypfb(archivo_excel, hoja, fecha_inicio, fecha_fin, años_filtrar=None):
+    """
+    Gráfico tipo Lollipop (piruleta) para 'YPFB subvención diésel oíl' por año.
+    """
+
+    # --------------------------
+    # 1. Cargar archivo
+    # --------------------------
+    df = pd.read_excel(archivo_excel, sheet_name=hoja)
+
+    # Normalizar columnas
+    df.columns = df.columns.str.replace(r'\s+', ' ', regex=True).str.strip()
+
+    # Convertir fechas
+    df["fecha"] = pd.to_datetime(df["fecha"])
+    df["AÑO"] = df["fecha"].dt.year
+
+    # --------------------------
+    # 2. Filtrar periodo
+    # --------------------------
+    inicio_dia, inicio_mes = map(int, fecha_inicio.split("-"))
+    fin_dia, fin_mes = map(int, fecha_fin.split("-"))
+
+    periodo_mask = (
+        ((df["fecha"].dt.month > inicio_mes) | ((df["fecha"].dt.month == inicio_mes) & (df["fecha"].dt.day >= inicio_dia))) &
+        ((df["fecha"].dt.month < fin_mes) | ((df["fecha"].dt.month == fin_mes) & (df["fecha"].dt.day <= fin_dia)))
+    )
+
+    if años_filtrar:
+        periodo_mask &= df["AÑO"].isin(años_filtrar)
+
+    df_periodo = df[periodo_mask]
+
+    # --------------------------
+    # 3. Columna usada
+    # --------------------------
+    componente = "YPFB subvemción diésel oíl"
+
+    # --------------------------
+    # 4. Agrupar por año
+    # --------------------------
+    df_group = df_periodo.groupby("AÑO")[componente].sum().reset_index()
+    df_group.rename(columns={"AÑO": "Año"}, inplace=True)
+
+    # Etiquetas con miles y sin decimales
+    df_group["TXT"] = df_group[componente].apply(lambda x: f"{x:,.0f}".replace(",", "."))
+
+    # --------------------------
+    # 5. GRÁFICO PIRULETA
+    # --------------------------
+    fig = go.Figure()
+
+    # Palito (línea vertical)
+    for i in range(len(df_group)):
+        fig.add_trace(go.Scatter(
+            x=[df_group["Año"][i], df_group["Año"][i]],
+            y=[0, df_group[componente][i]],
+            mode="lines",
+            line=dict(width=3, color="#1F77B4"),
+            showlegend=False
+        ))
+
+    # Piruleta (círculo + texto)
+    fig.add_trace(go.Scatter(
+        x=df_group["Año"],
+        y=df_group[componente],
+        mode="markers+text",
+        marker=dict(size=18, color="#1F77B4"),
+        text=df_group["TXT"],
+        textposition="top center",
+        textfont=dict(size=14),
+        showlegend=False
+    ))
+
+    # --------------------------
+    # Layout
+    # --------------------------
+    fig.update_layout(
+        width=820,
+        height=450,
+        plot_bgcolor="white",
+        font=dict(size=13),
+    )
+
+    # Eje Y
+    fig.update_yaxes(
+        title=" ",
+        showgrid=True,
+        gridcolor="lightgray",
+        gridwidth=0.5,
+        separatethousands=True,
+        tickformat='.,0f',
+        zeroline=True,
+        zerolinewidth=1,
+        zerolinecolor="black"
+    )
+
+    # Eje X
+    fig.update_xaxes(
+        title=" ",
+        tickmode="linear",
+        dtick=1,
+        zeroline=False
+    )
+
+    fig.show()
+
+
+# --------------------------
+# USO DEL GRÁFICO
+# --------------------------
+grafico_lollipop_ypfb(
+    archivo_excel="1. Bases de Datos/YPFB FRUV.xlsx",
+    hoja="Hoja1",           # cambia si tu hoja tiene otro nombre
+    fecha_inicio="02-01",
+    fecha_fin="31-12",
+    años_filtrar=[2023, 2024, 2025]
+)
+
+```
+
+### Recursos para el Fonodo de Renta Universal de Vejez con fuente TGN
+
+```{python}
+#| echo: false
+#| warning: false
+#| message: false
+
+import pandas as pd
+import plotly.graph_objects as go
+
+def grafico_lollipop_fruv(archivo_excel, hoja, fecha_inicio, fecha_fin, años_filtrar=None):
+    """
+    Gráfico tipo Lollipop (piruleta) para 'FRUV TGN' por año.
+    """
+
+    # --------------------------
+    # 1. Cargar archivo
+    # --------------------------
+    df = pd.read_excel(archivo_excel, sheet_name=hoja)
+
+    # Normalizar columnas
+    df.columns = df.columns.str.replace(r'\s+', ' ', regex=True).str.strip()
+
+    # Convertir fechas
+    df["fecha"] = pd.to_datetime(df["fecha"])
+    df["AÑO"] = df["fecha"].dt.year
+
+    # --------------------------
+    # 2. Filtrar periodo
+    # --------------------------
+    inicio_dia, inicio_mes = map(int, fecha_inicio.split("-"))
+    fin_dia, fin_mes = map(int, fecha_fin.split("-"))
+
+    periodo_mask = (
+        ((df["fecha"].dt.month > inicio_mes) | ((df["fecha"].dt.month == inicio_mes) & (df["fecha"].dt.day >= inicio_dia))) &
+        ((df["fecha"].dt.month < fin_mes) | ((df["fecha"].dt.month == fin_mes) & (df["fecha"].dt.day <= fin_dia)))
+    )
+
+    if años_filtrar:
+        periodo_mask &= df["AÑO"].isin(años_filtrar)
+
+    df_periodo = df[periodo_mask]
+
+    # --------------------------
+    # 3. Columna usada
+    # --------------------------
+    componente = "FRUV TGN"
+
+    # --------------------------
+    # 4. Agrupar por año
+    # --------------------------
+    df_group = df_periodo.groupby("AÑO")[componente].sum().reset_index()
+    df_group.rename(columns={"AÑO": "Año"}, inplace=True)
+
+    # Etiquetas con miles y sin decimales
+    df_group["TXT"] = df_group[componente].apply(lambda x: f"{x:,.0f}".replace(",", "."))
+
+    # --------------------------
+    # 5. GRÁFICO PIRULETA
+    # --------------------------
+    fig = go.Figure()
+
+    # Palito (línea vertical)
+    for i in range(len(df_group)):
+        fig.add_trace(go.Scatter(
+            x=[df_group["Año"][i], df_group["Año"][i]],
+            y=[0, df_group[componente][i]],
+            mode="lines",
+            line=dict(width=3, color="#1F77B4"),
+            showlegend=False
+        ))
+
+    # Piruleta (círculo + texto)
+    fig.add_trace(go.Scatter(
+        x=df_group["Año"],
+        y=df_group[componente],
+        mode="markers+text",
+        marker=dict(size=18, color="#1F77B4"),
+        text=df_group["TXT"],
+        textposition="top center",
+        textfont=dict(size=14),
+        showlegend=False
+    ))
+
+    # --------------------------
+    # Layout
+    # --------------------------
+    fig.update_layout(
+        width=820,
+        height=450,
+        plot_bgcolor="white",
+        font=dict(size=13),
+    )
+
+    # Eje Y
+    fig.update_yaxes(
+        title=" ",
+        showgrid=True,
+        gridcolor="lightgray",
+        gridwidth=0.5,
+        separatethousands=True,
+        tickformat='.,0f',
+        zeroline=True,
+        zerolinewidth=1,
+        zerolinecolor="black"
+    )
+
+    # Eje X
+    fig.update_xaxes(
+        title=" ",
+        tickmode="linear",
+        dtick=1,
+        zeroline=False
+    )
+
+    fig.show()
+
+
+# --------------------------
+# USO DEL GRÁFICO
+# --------------------------
+grafico_lollipop_fruv(
+    archivo_excel="1. Bases de Datos/YPFB FRUV.xlsx",
+    hoja="Hoja1",           
+    fecha_inicio="02-01",
+    fecha_fin="31-12",
+    años_filtrar=[2023, 2024, 2025]
+)
+
+```
+
+
+:::
+
+
+
+
+
+
+
+
+## Acumulado del 2 de enero al 12 de noviembre
+
+```{python}
+#| echo: false
+#| warning: false
+#| message: false
+
+# USO
+grafico_tgn_periodo(
+    archivo_excel="1. Bases de Datos/2. BD FC TGN DIARIO.xlsx",
+    hoja="BD DIARIO TGN",
+    fecha_inicio="02-01",
+    fecha_fin="12-11"
+)
+
+
+```
+
+# Ingresos (sobre la línea)
+
+::: {.panel-tabset}
+
+## Ingresos corrientes
+
+```{python}
+#| echo: false
+#| warning: false
+#| message: false
+
+grafico_ingresos_periodo(
+    archivo_excel="1. Bases de Datos/2. BD FC TGN DIARIO.xlsx",
+    hoja="BD DIARIO TGN",
+    fecha_inicio="02-01",
+    fecha_fin="12-11",
+    años_filtrar=[2016,2017,2018,2019,2020,2021,2022,2023,2024,2025]
+)
+
+```
+
+## Ingresos tributarios
+
+# Ingresos tributarios: renta interna, IEHD, IDH, ITF, renta aduanera
+
+```{python}
+#| echo: false
+#| warning: false
+#| message: false
+
+grafico_tributarios_periodo(
+    archivo_excel="1. Bases de Datos/2. BD FC TGN DIARIO.xlsx",
+    hoja="BD DIARIO TGN",
+    fecha_inicio="02-01",
+    fecha_fin="12-11",
+    años_filtrar=[2016,2017,2018,2019,2020,2021,2022,2023,2024,2025]
+)
+
+```
+
+<br>
+<br>
+
+```{python}
+#| echo: false
+#| warning: false
+#| message: false
+
+grafico_renta_aduanera_periodo(
+    archivo_excel="1. Bases de Datos/2. BD FC TGN DIARIO.xlsx",
+    hoja="BD DIARIO TGN",
+    fecha_inicio="02-01",
+    fecha_fin="31-12",
+    años_filtrar=[2016,2017,2018,2019,2020,2021,2022,2023,2024,2025]
+)
+
+```
+
+
+
+## Ingresos por hidrocarburos 
+
+```{python}
+#| echo: false
+#| warning: false
+#| message: false
+
+grafico_hidrocarburos_periodo(
+    archivo_excel="1. Bases de Datos/2. BD FC TGN DIARIO.xlsx",
+    hoja="BD DIARIO TGN",
+    fecha_inicio="02-01",
+    fecha_fin="12-11",
+    años_filtrar=[2016,2017,2018,2019,2020,2021,2022,2023,2024,2025]
+)
+
+```
+
+## Otros ingresos corrientes
+
+```{python}
+#| echo: false
+#| warning: false
+#| message: false
+
+grafico_otros_ingresos_periodo(
+    archivo_excel="1. Bases de Datos/2. BD FC TGN DIARIO.xlsx",
+    hoja="BD DIARIO TGN",
+    fecha_inicio="02-01",
+    fecha_fin="12-11",
+    años_filtrar=[2016,2017,2018,2019,2020,2021,2022,2023,2024,2025]
+)
+
+```
+
+
+
+:::
+
+
+
+
+
+# Gastos (sobre la línea)
+
+::: {.panel-tabset}
+
+## Sueldos
+
+```{python}
+#| echo: false
+#| warning: false
+#| message: false
+
+grafico_sueldos_periodo(
+    archivo_excel="1. Bases de Datos/2. BD FC TGN DIARIO.xlsx",
+    hoja="BD DIARIO TGN",
+    fecha_inicio="02-01",
+    fecha_fin="12-11",
+    años_filtrar=[2016, 2017, 2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025]
+)
+```
+
+## Aportes laborales y patronales
+
+```{python}
+#| echo: false
+#| warning: false
+#| message: false
+
+grafico_aportes_periodo(
+    archivo_excel="1. Bases de Datos/2. BD FC TGN DIARIO.xlsx",
+    hoja="BD DIARIO TGN",
+    fecha_inicio="02-01",
+    fecha_fin="12-11",
+    años_filtrar=[2016, 2017, 2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025]
+)
+
+```
+
+## Intereses de deuda
+
+```{python}
+#| echo: false
+#| warning: false
+#| message: false
+
+# USO 
+grafico_intereses_periodo(
+    archivo_excel="1. Bases de Datos/2. BD FC TGN DIARIO.xlsx",
+    hoja="BD DIARIO TGN",
+    fecha_inicio="02-01",
+    fecha_fin= "12-11",
+    años_filtrar=[2016, 2017, 2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025]
+)
+```
+
+## Transferecias
+
+```{python}
+#| echo: false
+#| warning: false
+#| message: false
+
+grafico_transferencias_periodo(
+    archivo_excel="1. Bases de Datos/2. BD FC TGN DIARIO.xlsx",
+    hoja="BD DIARIO TGN",
+    fecha_inicio="02-01",
+    fecha_fin="12-11",
+    años_filtrar=[2016, 2017, 2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025]
+)
+```
+
+### Rentas a jubilados
+
+```{python}
+#| echo: false
+#| warning: false
+#| message: false
+
+grafico_rentas_lollipop(
+    archivo_excel="1. Bases de Datos/2. BD FC TGN DIARIO.xlsx",
+    hoja="BD DIARIO TGN",
+    fecha_inicio="02-01",
+    fecha_fin="12-11",
+    años_filtrar=[2016, 2017, 2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025]
+)
+```
+
+### Transferencias a universidades
+
+```{python}
+#| echo: false
+#| warning: false
+#| message: false
+
+grafico_universidades_lollipop(
+    archivo_excel="1. Bases de Datos/2. BD FC TGN DIARIO.xlsx",
+    hoja="BD DIARIO TGN",
+    fecha_inicio="02-01",
+    fecha_fin="12-11",
+    años_filtrar=[2016, 2017, 2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025]
+)
+```
+
+### YPFB: subvención a la importación de diésel oíl
+
+```{python}
+#| echo: false
+#| warning: false
+#| message: false
+
+grafico_lollipop_ypfb(
+    archivo_excel="1. Bases de Datos/YPFB FRUV.xlsx",
+    hoja="Hoja1",           # cambia si tu hoja tiene otro nombre
+    fecha_inicio="02-01",
+    fecha_fin="12-11",
+    años_filtrar=[2023, 2024, 2025]
+)
+
+```
+
+### Recursos para el Fondo de Renta Universal de Vejez con fuente TGN
+
+```{python}
+#| echo: false
+#| warning: false
+#| message: false
+
+grafico_lollipop_fruv(
+    archivo_excel="1. Bases de Datos/YPFB FRUV.xlsx",
+    hoja="Hoja1",           
+    fecha_inicio="02-01",
+    fecha_fin="12-11",
+    años_filtrar=[2023, 2024, 2025]
+)
+
+```
+
+:::
+
+
+
+
+
+
+
+## Acumulado del 13 de noviembre al 31 de diciembre
+
+```{python}
+#| echo: false
+#| warning: false
+#| message: false
+
+grafico_tgn_periodo(
+    archivo_excel="1. Bases de Datos/2. BD FC TGN DIARIO.xlsx",
+    hoja="BD DIARIO TGN",
+    fecha_inicio="13-11",
+    fecha_fin="31-12"
+)
+```
+
+# Ingresos (sobre la línea)
+
+::: {.panel-tabset}
+
+## Ingresos corrientes
+
+```{python}
+#| echo: false
+#| warning: false
+#| message: false
+
+grafico_ingresos_periodo(
+    archivo_excel="1. Bases de Datos/2. BD FC TGN DIARIO.xlsx",
+    hoja="BD DIARIO TGN",
+    fecha_inicio="12-01",
+    fecha_fin="31-12",
+    años_filtrar=[2016,2017,2018,2019,2020,2021,2022,2023,2024,2025]
+)
+
+```
+
+## Ingresos tributarios
+
+# Ingresos tributarios: renta interna, IEHD, IDH, ITF, renta aduanera
+
+```{python}
+#| echo: false
+#| warning: false
+#| message: false
+
+grafico_tributarios_periodo(
+    archivo_excel="1. Bases de Datos/2. BD FC TGN DIARIO.xlsx",
+    hoja="BD DIARIO TGN",
+    fecha_inicio="12-11",
+    fecha_fin="31-12",
+    años_filtrar=[2016,2017,2018,2019,2020,2021,2022,2023,2024,2025]
+)
+
+```
+
+<br>
+<br>
+
+```{python}
+#| echo: false
+#| warning: false
+#| message: false
+
+grafico_renta_aduanera_periodo(
+    archivo_excel="1. Bases de Datos/2. BD FC TGN DIARIO.xlsx",
+    hoja="BD DIARIO TGN",
+    fecha_inicio="13-11",
+    fecha_fin="31-12",
+    años_filtrar=[2016,2017,2018,2019,2020,2021,2022,2023,2024,2025]
+)
+
+```
+
+
+## Ingresos por hidrocarburos 
+
+```{python}
+#| echo: false
+#| warning: false
+#| message: false
+
+grafico_hidrocarburos_periodo(
+    archivo_excel="1. Bases de Datos/2. BD FC TGN DIARIO.xlsx",
+    hoja="BD DIARIO TGN",
+    fecha_inicio="13-11",
+    fecha_fin="31-12",
+    años_filtrar=[2016,2017,2018,2019,2020,2021,2022,2023,2024,2025]
+)
+
+```
+
+## Otros ingresos corrientes
+
+```{python}
+#| echo: false
+#| warning: false
+#| message: false
+
+grafico_otros_ingresos_periodo(
+    archivo_excel="1. Bases de Datos/2. BD FC TGN DIARIO.xlsx",
+    hoja="BD DIARIO TGN",
+    fecha_inicio="13-11",
+    fecha_fin="31-12",
+    años_filtrar=[2016,2017,2018,2019,2020,2021,2022,2023,2024,2025]
+)
+
+```
+
+
+
+:::
+
+
+
+
+
+# Gastos (sobre la línea)
+
+::: {.panel-tabset}
+
+## Sueldos
+
+```{python}
+#| echo: false
+#| warning: false
+#| message: false
+
+grafico_sueldos_periodo(
+    archivo_excel="1. Bases de Datos/2. BD FC TGN DIARIO.xlsx",
+    hoja="BD DIARIO TGN",
+    fecha_inicio="13-11",
+    fecha_fin="31-12",
+    años_filtrar=[2016, 2017, 2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025]
+)
+```
+
+## Aportes laborales y patronales
+
+```{python}
+#| echo: false
+#| warning: false
+#| message: false
+
+grafico_aportes_periodo(
+    archivo_excel="1. Bases de Datos/2. BD FC TGN DIARIO.xlsx",
+    hoja="BD DIARIO TGN",
+    fecha_inicio="13-11",
+    fecha_fin="31-12",
+    años_filtrar=[2016, 2017, 2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025]
+)
+
+```
+
+## Intereses de deuda
+
+```{python}
+#| echo: false
+#| warning: false
+#| message: false
+
+# USO 
+grafico_intereses_periodo(
+    archivo_excel="1. Bases de Datos/2. BD FC TGN DIARIO.xlsx",
+    hoja="BD DIARIO TGN",
+    fecha_inicio="13-11",
+    fecha_fin= "31-12",
+    años_filtrar=[2016, 2017, 2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025]
+)
+```
+
+## Transferecias
+
+```{python}
+#| echo: false
+#| warning: false
+#| message: false
+
+grafico_transferencias_periodo(
+    archivo_excel="1. Bases de Datos/2. BD FC TGN DIARIO.xlsx",
+    hoja="BD DIARIO TGN",
+    fecha_inicio="13-11",
+    fecha_fin="31-12",
+    años_filtrar=[2016, 2017, 2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025]
+)
+```
+
+### Rentas a jubilados
+
+```{python}
+#| echo: false
+#| warning: false
+#| message: false
+
+grafico_rentas_lollipop(
+    archivo_excel="1. Bases de Datos/2. BD FC TGN DIARIO.xlsx",
+    hoja="BD DIARIO TGN",
+    fecha_inicio="13-11",
+    fecha_fin="31-12",
+    años_filtrar=[2016, 2017, 2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025]
+)
+```
+
+### Transferencias a universidades
+
+```{python}
+#| echo: false
+#| warning: false
+#| message: false
+
+grafico_universidades_lollipop(
+    archivo_excel="1. Bases de Datos/2. BD FC TGN DIARIO.xlsx",
+    hoja="BD DIARIO TGN",
+    fecha_inicio="13-11",
+    fecha_fin="31-12",
+    años_filtrar=[2016, 2017, 2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025]
+)
+```
+
+### YPFB: subvención a la importación de diésel oíl
+
+```{python}
+#| echo: false
+#| warning: false
+#| message: false
+
+grafico_lollipop_ypfb(
+    archivo_excel="1. Bases de Datos/YPFB FRUV.xlsx",
+    hoja="Hoja1",           # cambia si tu hoja tiene otro nombre
+    fecha_inicio="13-11",
+    fecha_fin="31-12",
+    años_filtrar=[2023, 2024, 2025]
+)
+
+```
+
+### Recursos para el Fondo de Renta Universal de Vejez con fuente TGN
+
+```{python}
+#| echo: false
+#| warning: false
+#| message: false
+
+grafico_lollipop_fruv(
+    archivo_excel="1. Bases de Datos/YPFB FRUV.xlsx",
+    hoja="Hoja1",           
+    fecha_inicio="13-11",
+    fecha_fin="31-12",
+    años_filtrar=[2023, 2024, 2025]
+)
+
+```
+
+
+
+:::
+
+
+:::

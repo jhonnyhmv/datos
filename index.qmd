@@ -1,0 +1,874 @@
+---
+title: "Saldos CUT"
+---
+
+::: {.panel-tabset}
+
+## Saldos CUT MN (en millones de Bs.)
+
+
+```{python}
+#| echo: false
+#| warning: false
+#| message: false
+
+import pandas as pd
+import plotly.graph_objects as go
+import plotly.express as px
+
+# -------------------------------
+# Función para formateo latino
+# -------------------------------
+def formato_latino(valor):
+    """
+    Convierte 1234567.89 → '1.234.567,89'
+    """
+    return format(valor, ",.2f").replace(",", "X").replace(".", ",").replace("X", ".")
+
+# Cargar base de datos
+df = pd.read_excel("1. Bases de Datos/SALDOS CUT.xlsx")
+
+# Asegurar tipo datetime
+df["fecha"] = pd.to_datetime(df["fecha"])
+
+# Columnas
+col_azul = "Saldo CUT MN"
+col_negro = "DEUDA_FLOTANTE_MN"
+
+# Comentarios opcionales
+df["comentario"] = ""
+
+comentarios = {
+    "2025-12-31": "📌 Cierre de gestión 2025",
+    "2025-11-12": "📌 Cambio metodología",
+}
+for fecha, texto in comentarios.items():
+    df.loc[df["fecha"] == fecha, "comentario"] = texto
+
+# Hover propio con formato latino
+df["valor_fmt"] = df[col_azul].apply(formato_latino)
+
+df["hover"] = df.apply(
+    lambda row:
+        f"<b>Fecha:</b> {row['fecha'].strftime('%d-%b-%Y')}<br>"
+        f"<b>Valor:</b> {row['valor_fmt']}<br>"
+        + (f"<b>Comentario:</b><br>{row['comentario']}" if row['comentario'] != "" else ""),
+    axis=1
+)
+
+# ---- RANGO DE FECHAS ----
+inicio = "2025-01-02"
+corte = "2025-11-12"
+fin = "2025-12-31"
+
+df_rango = df[(df["fecha"] >= inicio) & (df["fecha"] <= fin)]
+
+# Partición por color
+df_azul = df_rango[df_rango["fecha"] <= corte]
+df_rojo = df_rango[df_rango["fecha"] >= corte]
+
+# Formato latino para deuda
+df_rango["deuda_fmt"] = df_rango[col_negro].apply(formato_latino)
+
+# ---------------------------------
+#   G R Á F I C O
+# ---------------------------------
+fig = go.Figure()
+
+# 🔵 Línea azul
+fig.add_trace(go.Scatter(
+    x=df_azul["fecha"], y=df_azul[col_azul],
+    mode="lines", name="Saldo observado",
+    line=dict(color="blue", width=2),
+    text=df_azul["hover"],
+    hovertemplate="%{text}<extra></extra>"
+))
+
+# 🔴 Línea roja
+fig.add_trace(go.Scatter(
+    x=df_rojo["fecha"], y=df_rojo[col_azul],
+    mode="lines", name="Saldo programado con estrategia de deuda",
+    line=dict(color="red", width=2),
+    text=df_rojo["hover"],
+    hovertemplate="%{text}<extra></extra>"
+))
+
+# ⚫ Línea negra – Deuda flotante
+fig.add_trace(go.Scatter(
+    x=df_rango["fecha"], y=df_rango[col_negro],
+    customdata=df_rango["deuda_fmt"],
+    mode="lines", name="Deuda flotante",
+    line=dict(color="black", width=2),
+    hovertemplate="<b>Fecha:</b> %{x|%d-%b-%Y}<br>"
+                  "<b>Valor:</b> %{customdata}<extra></extra>"
+))
+
+# ---------------------------------
+# LÍNEA VERTICAL 12 NOV
+# ---------------------------------
+fig.add_vline(
+    x=pd.Timestamp(corte),
+    line_dash="dot",
+    line_color="red",
+    line_width=2
+)
+
+# ---------------------------------
+# MARCADORES
+# ---------------------------------
+fechas_mark = ["2025-11-12", "2025-12-31"]
+df_mark = df_rango[df_rango["fecha"].isin(pd.to_datetime(fechas_mark))]
+
+fig.add_trace(go.Scatter(
+    x=df_mark["fecha"], y=df_mark[col_azul],
+    mode="markers",
+    marker=dict(size=7, color="red"),
+    showlegend=False,
+    hoverinfo="skip"
+))
+
+# ---------------------------------
+#  L A Y O U T
+# ---------------------------------
+fig.update_layout(
+    title="Evolución SALDOS CUT (Observado y Programado) y deuda flotante",
+    width=900, height=580,
+    plot_bgcolor="#EFEFEF",
+
+    legend=dict(
+        orientation="h",
+        yanchor="top", y=-0.09,
+        xanchor="center", x=0.5
+    ),
+
+    xaxis=dict(
+        title=" ",
+        showgrid=True, gridwidth=0.6, gridcolor="#CCCCCC",
+        linecolor="black", linewidth=1,
+        dtick="M1",
+        tickformat="%d-%b",
+        tickfont=dict(size=9)
+    ),
+
+    yaxis=dict(
+        title=" ",
+        showgrid=True, gridwidth=0.6, gridcolor="#BBBBBB",
+        linecolor="black", linewidth=1,
+        zeroline=True, zerolinewidth=1, zerolinecolor="black",
+        separatethousands=False,
+        tickformat=".,2f"   # ← eje Y con comas (luego te doy alternativa con punto)
+    )
+)
+
+fig.show()
+
+```
+
+
+### Programación ingresos y gastos CUT MN (En millones de bolivianos)
+
+
+::: {.panel-tabset}
+
+## Lunes 24
+
+<div id="dia1">
+ 
+  <p><strong>Saldo Inicial:</strong> <span id="d1_saldo_inicial">100.000</span> Bs</p>
+  <p><strong>Ingresos estimados:</strong> <span id="d1_ingresos">    30.000</span> Bs</p>
+
+  <table>
+    <tr>
+      <td style="width: 200px; font-size: 16px;">&#8226; TGN - Ingresos tributarios</td>
+      <td style="width: 100px; text-align: right; font-size: 16px;">10.000 Bs</td>
+    </tr>
+    <tr>
+      <td style="width: 300px; font-size: 16px;">&#8226; TGM - Otros ingresos</td>
+      <td style="width: 100px; text-align: right; font-size: 16px;">10.000 Bs</td>
+    </tr>
+    <tr>
+      <td style="width: 300px; font-size: 16px;">&#8226; Resto de entidades</td>
+      <td style="width: 100px; text-align: right; font-size: 16px;">10.000 Bs</td>
+    </tr>
+  </table>
+
+
+
+  <table class="sim-table">
+    <thead>
+      <tr>
+        <th>✔</th>
+        <th>Entidad</th>
+        <th>Descripción</th>
+        <th>Monto (Bs)</th>
+      </tr>
+    </thead>
+    <tbody id="d1_gastos">
+      <tr>
+        <td><input type="checkbox" class="chk" data-dia="1"></td>
+        <td>TGN</td>
+        <td>Pago proveedores</td>
+        <td class="monto">15000</td>
+      </tr>
+      <tr>
+        <td><input type="checkbox" class="chk" data-dia="1"></td>
+        <td>Resto entidades</td>
+        <td>Sueldos</td>
+        <td class="monto">30000</td>
+      </tr>
+      <tr>
+        <td><input type="checkbox" class="chk" data-dia="1"></td>
+        <td>TGN</td>
+        <td>Transferencias</td>
+        <td class="monto">8000</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h3>Saldo Final: 
+    <span id="d1_saldo_final" class="sf">0</span> Bs
+  </h3>
+</div>
+
+---
+
+## Martes 25
+<div id="dia2">
+
+  <p><strong>Saldo Inicial (automático):</strong> <span id="d2_saldo_inicial">0</span> Bs</p>
+  <p><strong>Ingresos estimados:</strong> <span id="d2_ingresos">10000</span> Bs</p>
+
+  <table>
+    <tr>
+      <td style="width: 200px; font-size: 16px;">&#8226; TGN - Ingresos tributarios</td>
+      <td style="width: 100px; text-align: right; font-size: 16px;">10.000 Bs</td>
+    </tr>
+    <tr>
+      <td style="width: 300px; font-size: 16px;">&#8226; TGM - Otros ingresos</td>
+      <td style="width: 100px; text-align: right; font-size: 16px;">10.000 Bs</td>
+    </tr>
+    <tr>
+      <td style="width: 300px; font-size: 16px;">&#8226; Resto de entidades</td>
+      <td style="width: 100px; text-align: right; font-size: 16px;">10.000 Bs</td>
+    </tr>
+  </table>
+
+  <table class="sim-table">
+    <thead>
+      <tr>
+        <th>✔</th>
+        <th>Entidad</th>
+        <th>Descripción</th>
+        <th>Monto (Bs)</th>
+      </tr>
+    </thead>
+    <tbody id="d1_gastos">
+      <tr>
+        <td><input type="checkbox" class="chk" data-dia="1"></td>
+        <td>TGN</td>
+        <td>Pago proveedores</td>
+        <td class="monto">15000</td>
+      </tr>
+      <tr>
+        <td><input type="checkbox" class="chk" data-dia="1"></td>
+        <td>Resto entidades</td>
+        <td>Sueldos</td>
+        <td class="monto">30000</td>
+      </tr>
+      <tr>
+        <td><input type="checkbox" class="chk" data-dia="1"></td>
+        <td>TGN</td>
+        <td>Transferencias</td>
+        <td class="monto">8000</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h3>Saldo Final: 
+    <span id="d2_saldo_final" class="sf">0</span> Bs
+  </h3>
+</div>
+
+---
+
+## Miercoles 26
+<div id="dia3">
+
+  <p><strong>Saldo Inicial (automático):</strong> <span id="d3_saldo_inicial">0</span> Bs</p>
+  <p><strong>Ingresos estimados:</strong> <span id="d3_ingresos">18000</span> Bs</p>
+
+  <table>
+    <tr>
+      <td style="width: 200px; font-size: 16px;">&#8226; TGN - Ingresos tributarios</td>
+      <td style="width: 100px; text-align: right; font-size: 16px;">10.000 Bs</td>
+    </tr>
+    <tr>
+      <td style="width: 300px; font-size: 16px;">&#8226; TGM - Otros ingresos</td>
+      <td style="width: 100px; text-align: right; font-size: 16px;">10.000 Bs</td>
+    </tr>
+    <tr>
+      <td style="width: 300px; font-size: 16px;">&#8226; Resto de entidades</td>
+      <td style="width: 100px; text-align: right; font-size: 16px;">10.000 Bs</td>
+    </tr>
+  </table>
+
+  <table class="sim-table">
+    <thead>
+      <tr>
+        <th>✔</th>
+        <th>Entidad</th>
+        <th>Descripción</th>
+        <th>Monto (Bs)</th>
+      </tr>
+    </thead>
+    <tbody id="d1_gastos">
+      <tr>
+        <td><input type="checkbox" class="chk" data-dia="1"></td>
+        <td>TGN</td>
+        <td>Pago proveedores</td>
+        <td class="monto">15000</td>
+      </tr>
+      <tr>
+        <td><input type="checkbox" class="chk" data-dia="1"></td>
+        <td>Resto entidades</td>
+        <td>Sueldos</td>
+        <td class="monto">30000</td>
+      </tr>
+      <tr>
+        <td><input type="checkbox" class="chk" data-dia="1"></td>
+        <td>TGN</td>
+        <td>Transferencias</td>
+        <td class="monto">8000</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h3>Saldo Final: 
+    <span id="d3_saldo_final" class="sf">0</span> Bs
+  </h3>
+</div>
+
+---
+
+## Jueves 27
+<div id="dia4">
+
+  <p><strong>Saldo Inicial (automático):</strong> <span id="d4_saldo_inicial">0</span> Bs</p>
+  <p><strong>Ingresos estimados:</strong> <span id="d4_ingresos">15000</span> Bs</p>
+
+  <table>
+    <tr>
+      <td style="width: 200px; font-size: 16px;">&#8226; TGN - Ingresos tributarios</td>
+      <td style="width: 100px; text-align: right; font-size: 16px;">10.000 Bs</td>
+    </tr>
+    <tr>
+      <td style="width: 300px; font-size: 16px;">&#8226; TGM - Otros ingresos</td>
+      <td style="width: 100px; text-align: right; font-size: 16px;">10.000 Bs</td>
+    </tr>
+    <tr>
+      <td style="width: 300px; font-size: 16px;">&#8226; Resto de entidades</td>
+      <td style="width: 100px; text-align: right; font-size: 16px;">10.000 Bs</td>
+    </tr>
+  </table>
+
+  <table class="sim-table">
+    <thead>
+      <tr>
+        <th>✔</th>
+        <th>Entidad</th>
+        <th>Descripción</th>
+        <th>Monto (Bs)</th>
+      </tr>
+    </thead>
+    <tbody id="d1_gastos">
+      <tr>
+        <td><input type="checkbox" class="chk" data-dia="1"></td>
+        <td>TGN</td>
+        <td>Pago proveedores</td>
+        <td class="monto">15000</td>
+      </tr>
+      <tr>
+        <td><input type="checkbox" class="chk" data-dia="1"></td>
+        <td>Resto entidades</td>
+        <td>Sueldos</td>
+        <td class="monto">30000</td>
+      </tr>
+      <tr>
+        <td><input type="checkbox" class="chk" data-dia="1"></td>
+        <td>TGN</td>
+        <td>Transferencias</td>
+        <td class="monto">8000</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h3>Saldo Final: 
+    <span id="d4_saldo_final" class="sf">0</span> Bs
+  </h3>
+</div>
+
+---
+
+## Viernes 28
+<div id="dia5">
+
+  <p><strong>Saldo Inicial (automático):</strong> <span id="d5_saldo_inicial">0</span> Bs</p>
+  <p><strong>Ingresos estimados:</strong> <span id="d5_ingresos">9000</span> Bs</p>
+
+  <table>
+    <tr>
+      <td style="width: 200px; font-size: 16px;">&#8226; TGN - Ingresos tributarios</td>
+      <td style="width: 100px; text-align: right; font-size: 16px;">10.000 Bs</td>
+    </tr>
+    <tr>
+      <td style="width: 300px; font-size: 16px;">&#8226; TGM - Otros ingresos</td>
+      <td style="width: 100px; text-align: right; font-size: 16px;">10.000 Bs</td>
+    </tr>
+    <tr>
+      <td style="width: 300px; font-size: 16px;">&#8226; Resto de entidades</td>
+      <td style="width: 100px; text-align: right; font-size: 16px;">10.000 Bs</td>
+    </tr>
+  </table>
+
+  <table class="sim-table">
+    <thead>
+      <tr>
+        <th>✔</th>
+        <th>Entidad</th>
+        <th>Descripción</th>
+        <th>Monto (Bs)</th>
+      </tr>
+    </thead>
+    <tbody id="d1_gastos">
+      <tr>
+        <td><input type="checkbox" class="chk" data-dia="1"></td>
+        <td>TGN</td>
+        <td>Pago proveedores</td>
+        <td class="monto">15000</td>
+      </tr>
+      <tr>
+        <td><input type="checkbox" class="chk" data-dia="1"></td>
+        <td>Resto entidades</td>
+        <td>Sueldos</td>
+        <td class="monto">30000</td>
+      </tr>
+      <tr>
+        <td><input type="checkbox" class="chk" data-dia="1"></td>
+        <td>TGN</td>
+        <td>Transferencias</td>
+        <td class="monto">8000</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h3>Saldo Final: 
+    <span id="d5_saldo_final" class="sf">0</span> Bs
+  </h3>
+</div>
+
+:::
+
+---
+
+<style>
+.sim-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 10px;
+}
+.sim-table th, .sim-table td {
+  border: 1px solid #CCC;
+  padding: 6px 10px;
+  text-align: left;
+}
+.sim-table th {
+  background: #e7e9ef;
+  font-weight: bold;
+}
+.sf {
+  color: green;
+  font-size: 1.2em;
+  font-weight: bold;
+}
+</style>
+
+---
+
+<script>
+
+// Saldo inicial primer día
+let saldos = {
+  1: { inicial: 100000, ingresos: 20000, final: 0 },
+  2: { inicial: 0, ingresos: 10000, final: 0 },
+  3: { inicial: 0, ingresos: 18000, final: 0 },
+  4: { inicial: 0, ingresos: 15000, final: 0 },
+  5: { inicial: 0, ingresos: 9000, final: 0 }
+};
+
+// Mostrar valores iniciales
+document.getElementById("d1_saldo_inicial").innerHTML = saldos[1].inicial.toLocaleString("es-BO");
+
+// Función general
+function recalcular(dia) {
+  let gastos = document.querySelectorAll(`#d${dia}_gastos tr`);
+  let total = 0;
+
+  gastos.forEach(f => {
+    let chk = f.querySelector(".chk");
+    let monto = parseFloat(f.querySelector(".monto").innerHTML);
+
+    if (chk.checked) total += monto;
+  });
+
+  let final = saldos[dia].inicial + saldos[dia].ingresos - total;
+  saldos[dia].final = final;
+
+  document.getElementById(`d${dia}_saldo_final`).innerHTML = final.toLocaleString("es-BO");
+
+  // Actualizar día siguiente
+  if (dia < 5) {
+    saldos[dia + 1].inicial = final;
+    document.getElementById(`d${dia + 1}_saldo_inicial`).innerHTML = final.toLocaleString("es-BO");
+    recalcular(dia + 1);
+  }
+}
+
+// Eventos checkbox
+document.querySelectorAll(".chk").forEach(c => {
+  c.addEventListener("change", () => {
+    let dia = parseInt(c.dataset.dia);
+    recalcular(dia);
+  });
+});
+
+// Cargar valores iniciales
+recalcular(1);
+
+</script>
+
+
+
+
+
+
+
+
+
+## Saldos CUT ME (en millones de USD)
+
+```{python}
+#| echo: false
+#| warning: false
+#| message: false
+
+import pandas as pd
+import plotly.graph_objects as go
+
+# -----------------------------------------------
+# Función para formateo latino: 1234567.89 → 1.234.567,89
+# -----------------------------------------------
+def formato_latino(valor):
+    return format(valor, ",.2f") \
+        .replace(",", "X") \
+        .replace(".", ",") \
+        .replace("X", ".")
+
+# Cargar base de datos
+df = pd.read_excel("1. Bases de Datos/SALDOS CUT.xlsx")
+
+# Asegurar tipo datetime
+df["fecha"] = pd.to_datetime(df["fecha"])
+
+# Columnas a graficar
+col_azul = "Saldo CUT ME"
+col_negro = "DEUDA_FLOTANTE_USD"
+
+# Comentarios opcionales
+df["comentario"] = ""
+comentarios = {
+    "2025-12-31": "📌 Cierre de gestión 2025",
+    "2025-11-12": "📌 Cambio metodología",
+}
+for fecha, texto in comentarios.items():
+    df.loc[df["fecha"] == fecha, "comentario"] = texto
+
+# Aplicar formato latino para hover
+df["valor_fmt"] = df[col_azul].apply(formato_latino)
+
+df["hover"] = df.apply(
+    lambda row:
+        f"<b>Fecha:</b> {row['fecha'].strftime('%d-%b-%Y')}<br>"
+        f"<b>Valor:</b> {row['valor_fmt']}<br>"
+        + (f"<b>Comentario:</b><br>{row['comentario']}" if row["comentario"] != "" else ""),
+    axis=1
+)
+
+# ---- RANGO DE FECHAS ----
+inicio = "2025-01-02"
+corte = "2025-11-12"
+fin = "2025-12-31"
+
+df_rango = df[(df["fecha"] >= inicio) & (df["fecha"] <= fin)]
+
+# Partición azul/rojo
+df_azul = df_rango[df_rango["fecha"] <= corte]
+df_rojo = df_rango[df_rango["fecha"] >= corte]
+
+# Formato latino para deuda flotante
+df_rango["deuda_fmt"] = df_rango[col_negro].apply(formato_latino)
+
+# ---------------------------------
+#   G R Á F I C O
+# ---------------------------------
+fig = go.Figure()
+
+# 🔵 Línea azul – Saldo CUT ME
+fig.add_trace(go.Scatter(
+    x=df_azul["fecha"], y=df_azul[col_azul],
+    mode="lines", name="Saldo observado",
+    line=dict(color="blue", width=2),
+    text=df_azul["hover"],
+    hovertemplate="%{text}<extra></extra>"
+))
+
+# 🔴 Línea roja – Saldo programado
+fig.add_trace(go.Scatter(
+    x=df_rojo["fecha"], y=df_rojo[col_azul],
+    mode="lines", name="Saldo programado",
+    line=dict(color="red", width=2),
+    text=df_rojo["hover"],
+    hovertemplate="%{text}<extra></extra>"
+))
+
+# ⚫ Línea negra – Deuda flotante USD (con formato latino)
+fig.add_trace(go.Scatter(
+    x=df_rango["fecha"], y=df_rango[col_negro],
+    mode="lines", name="Deuda flotante USD",
+    line=dict(color="black", width=2),
+    customdata=df_rango["deuda_fmt"],
+    hovertemplate="<b>Fecha:</b> %{x|%d-%b-%Y}<br>"
+                  "<b>Valor:</b> %{customdata}<extra></extra>"
+))
+
+# Línea vertical 12 Noviembre
+fig.add_vline(
+    x=pd.Timestamp(corte),
+    line_dash="dot",
+    line_color="red",
+    line_width=2
+)
+
+# Marcadores en fechas clave
+fechas_mark = ["2025-11-12", "2025-12-31"]
+df_mark = df_rango[df_rango["fecha"].isin(pd.to_datetime(fechas_mark))]
+
+fig.add_trace(go.Scatter(
+    x=df_mark["fecha"], y=df_mark[col_azul],
+    mode="markers",
+    marker=dict(size=7, color="red"),
+    showlegend=False,
+    hoverinfo="skip"
+))
+
+# Layout
+fig.update_layout(
+    title="Evolución SALDO CUT ME y DEUDA FLOTANTE USD",
+    width=900, height=580,
+    plot_bgcolor="#EFEFEF",
+    legend=dict(
+        orientation="h",
+        yanchor="top", y=-0.09,
+        xanchor="center", x=0.5
+    ),
+    xaxis=dict(
+        title=" ",
+        showgrid=True, gridwidth=0.6, gridcolor="#CCCCCC",
+        linecolor="black", linewidth=1,
+        dtick="M1",
+        tickformat="%d-%b",
+        tickfont=dict(size=9)
+    ),
+    yaxis=dict(
+        title=" ",
+        showgrid=True, gridwidth=0.6, gridcolor="#BBBBBB",
+        linecolor="black", linewidth=1,
+        zeroline=True, zerolinewidth=1, zerolinecolor="black"
+    )
+)
+
+fig.show()
+
+
+```
+
+### Programación ingresos y gastos CUT ME (En millones de dólares)
+
+::: {.panel-tabset}
+
+## Lunes 24
+<div class="dia" data-dia="1">
+  <p><strong>Saldo Inicial:</strong> <span class="saldo_inicial" data-valor="100000">100.000</span> Bs</p>
+  <p><strong>Ingresos estimados:</strong> <span class="ingresos">30.000</span> Bs</p>
+
+  <table>
+    <tr><td>&#8226; TGN - Ingresos tributarios</td><td style="text-align:right;">10.000 Bs</td></tr>
+    <tr><td>&#8226; TGM - Otros ingresos</td><td style="text-align:right;">10.000 Bs</td></tr>
+    <tr><td>&#8226; Resto de entidades</td><td style="text-align:right;">10.000 Bs</td></tr>
+  </table>
+
+  <table class="sim-table">
+    <thead>
+      <tr><th>✔</th><th>Entidad</th><th>Descripción</th><th>Monto (Bs)</th></tr>
+    </thead>
+    <tbody class="gastos">
+      <tr><td><input type="checkbox" class="chk"></td><td>TGN</td><td>Pago proveedores</td><td class="monto">15000</td></tr>
+      <tr><td><input type="checkbox" class="chk"></td><td>Resto entidades</td><td>Sueldos</td><td class="monto">30000</td></tr>
+      <tr><td><input type="checkbox" class="chk"></td><td>TGN</td><td>Transferencias</td><td class="monto">8000</td></tr>
+    </tbody>
+  </table>
+
+  <h3>Saldo Final: <span class="saldo_final">0</span> Bs</h3>
+</div>
+
+## Martes 25
+<div class="dia" data-dia="2">
+  <p><strong>Saldo Inicial:</strong> <span class="saldo_inicial">0</span> Bs</p>
+  <p><strong>Ingresos estimados:</strong> <span class="ingresos">10.000</span> Bs</p>
+
+  <table>
+    <tr><td>&#8226; TGN - Ingresos tributarios</td><td style="text-align:right;">10.000 Bs</td></tr>
+    <tr><td>&#8226; TGM - Otros ingresos</td><td style="text-align:right;">10.000 Bs</td></tr>
+    <tr><td>&#8226; Resto de entidades</td><td style="text-align:right;">10.000 Bs</td></tr>
+  </table>
+
+  <table class="sim-table">
+    <thead>
+      <tr><th>✔</th><th>Entidad</th><th>Descripción</th><th>Monto (Bs)</th></tr>
+    </thead>
+    <tbody class="gastos">
+      <tr><td><input type="checkbox" class="chk"></td><td>TGN</td><td>Pago proveedores</td><td class="monto">15000</td></tr>
+      <tr><td><input type="checkbox" class="chk"></td><td>Resto entidades</td><td>Sueldos</td><td class="monto">30000</td></tr>
+      <tr><td><input type="checkbox" class="chk"></td><td>TGN</td><td>Transferencias</td><td class="monto">8000</td></tr>
+    </tbody>
+  </table>
+
+  <h3>Saldo Final: <span class="saldo_final">0</span> Bs</h3>
+</div>
+
+## Miércoles 26
+<div class="dia" data-dia="3">
+  <p><strong>Saldo Inicial:</strong> <span class="saldo_inicial">0</span> Bs</p>
+  <p><strong>Ingresos estimados:</strong> <span class="ingresos">18.000</span> Bs</p>
+
+  <table>
+    <tr><td>&#8226; TGN - Ingresos tributarios</td><td style="text-align:right;">10.000 Bs</td></tr>
+    <tr><td>&#8226; TGM - Otros ingresos</td><td style="text-align:right;">10.000 Bs</td></tr>
+    <tr><td>&#8226; Resto de entidades</td><td style="text-align:right;">10.000 Bs</td></tr>
+  </table>
+
+  <table class="sim-table">
+    <thead>
+      <tr><th>✔</th><th>Entidad</th><th>Descripción</th><th>Monto (Bs)</th></tr>
+    </thead>
+    <tbody class="gastos">
+      <tr><td><input type="checkbox" class="chk"></td><td>TGN</td><td>Pago proveedores</td><td class="monto">15000</td></tr>
+      <tr><td><input type="checkbox" class="chk"></td><td>Resto entidades</td><td>Sueldos</td><td class="monto">30000</td></tr>
+      <tr><td><input type="checkbox" class="chk"></td><td>TGN</td><td>Transferencias</td><td class="monto">8000</td></tr>
+    </tbody>
+  </table>
+
+  <h3>Saldo Final: <span class="saldo_final">0</span> Bs</h3>
+</div>
+
+## Jueves 27
+<div class="dia" data-dia="4">
+  <p><strong>Saldo Inicial:</strong> <span class="saldo_inicial">0</span> Bs</p>
+  <p><strong>Ingresos estimados:</strong> <span class="ingresos">15.000</span> Bs</p>
+
+  <table>
+    <tr><td>&#8226; TGN - Ingresos tributarios</td><td style="text-align:right;">10.000 Bs</td></tr>
+    <tr><td>&#8226; TGM - Otros ingresos</td><td style="text-align:right;">10.000 Bs</td></tr>
+    <tr><td>&#8226; Resto de entidades</td><td style="text-align:right;">10.000 Bs</td></tr>
+  </table>
+
+  <table class="sim-table">
+    <thead>
+      <tr><th>✔</th><th>Entidad</th><th>Descripción</th><th>Monto (Bs)</th></tr>
+    </thead>
+    <tbody class="gastos">
+      <tr><td><input type="checkbox" class="chk"></td><td>TGN</td><td>Pago proveedores</td><td class="monto">15000</td></tr>
+      <tr><td><input type="checkbox" class="chk"></td><td>Resto entidades</td><td>Sueldos</td><td class="monto">30000</td></tr>
+      <tr><td><input type="checkbox" class="chk"></td><td>TGN</td><td>Transferencias</td><td class="monto">8000</td></tr>
+    </tbody>
+  </table>
+
+  <h3>Saldo Final: <span class="saldo_final">0</span> Bs</h3>
+</div>
+
+## Viernes 28
+<div class="dia" data-dia="5">
+  <p><strong>Saldo Inicial:</strong> <span class="saldo_inicial">0</span> Bs</p>
+  <p><strong>Ingresos estimados:</strong> <span class="ingresos">9.000</span> Bs</p>
+
+  <table>
+    <tr><td>&#8226; TGN - Ingresos tributarios</td><td style="text-align:right;">10.000 Bs</td></tr>
+    <tr><td>&#8226; TGM - Otros ingresos</td><td style="text-align:right;">10.000 Bs</td></tr>
+    <tr><td>&#8226; Resto de entidades</td><td style="text-align:right;">10.000 Bs</td></tr>
+  </table>
+
+  <table class="sim-table">
+    <thead>
+      <tr><th>✔</th><th>Entidad</th><th>Descripción</th><th>Monto (Bs)</th></tr>
+    </thead>
+    <tbody class="gastos">
+      <tr><td><input type="checkbox" class="chk"></td><td>TGN</td><td>Pago proveedores</td><td class="monto">15000</td></tr>
+      <tr><td><input type="checkbox" class="chk"></td><td>Resto entidades</td><td>Sueldos</td><td class="monto">30000</td></tr>
+      <tr><td><input type="checkbox" class="chk"></td><td>TGN</td><td>Transferencias</td><td class="monto">8000</td></tr>
+    </tbody>
+  </table>
+
+  <h3>Saldo Final: <span class="saldo_final">0</span> Bs</h3>
+</div>
+
+:::
+
+<style>
+.sim-table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+.sim-table th, .sim-table td { border: 1px solid #CCC; padding: 6px 10px; text-align: left; }
+.sim-table th { background: #e7e9ef; font-weight: bold; }
+.saldo_final { color: green; font-size: 1.2em; font-weight: bold; }
+</style>
+
+<script>
+function recalcularTodos() {
+  const dias = document.querySelectorAll('.dia');
+  let saldoAnterior = parseFloat(dias[0].querySelector('.saldo_inicial').dataset.valor); // Primer día saldo inicial desde data-valor
+
+  dias.forEach((diaDiv, index) => {
+    const saldoIniEl = diaDiv.querySelector('.saldo_inicial');
+    const ingresosEl = diaDiv.querySelector('.ingresos');
+    const saldoFinalEl = diaDiv.querySelector('.saldo_final');
+    const gastos = diaDiv.querySelectorAll('.gastos tr');
+
+    if(index > 0) saldoIniEl.innerText = saldoAnterior.toLocaleString("es-BO");
+
+    let totalGastos = 0;
+    gastos.forEach(f => {
+      const chk = f.querySelector('.chk');
+      const monto = parseFloat(f.querySelector('.monto').innerText.replace(/\./g,''));
+      if(chk.checked) totalGastos += monto;
+    });
+
+    const ingresos = parseFloat(ingresosEl.innerText.replace(/\./g,''));
+    const saldoFinal = saldoAnterior + ingresos - totalGastos;
+
+    saldoFinalEl.innerText = saldoFinal.toLocaleString("es-BO");
+    saldoAnterior = saldoFinal;
+  });
+}
+
+document.querySelectorAll('.chk').forEach(c => c.addEventListener('change', recalcularTodos));
+recalcularTodos();
+</script>
+
+:::
